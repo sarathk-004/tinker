@@ -1,6 +1,6 @@
 import { NODE_KINDS } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
-import { MAX_PLAN_STEPS, buildAliases } from '../domain/plan.ts';
+import { MAX_MODEL_PROPOSAL_STEPS, MAX_PLAN_STEPS, buildAliases } from '../domain/plan.ts';
 
 /** Bounds on what is sent to the provider (cost, latency, and a limit on how much untrusted text we forward). */
 export const PROMPT_LIMITS = { diagramChars: 24_000, turnChars: 500, historyChars: 4_000, maxTurns: 6 } as const;
@@ -56,6 +56,11 @@ ADJUSTING AND FIXING (you may connect, disconnect, rewire, rename, add and remov
 - Never answer that you cannot do something because it is too big ("I cannot restructure the architecture"). Pick the smallest concrete change that addresses it (add a queue, remove a connection, add a component) and PROPOSE it. For a chain of synchronous services, that is a queue between the last two.
 - Example: "the web client reaches sign-in around the gateway, fix this" with n1 = Web Client, n2 = Load Balancer, n3 = AWS Cognito, n4 = Payment Service, e4 = n1 -> n3:
   {"outcome":"PROPOSE","question":"Requests should be authorized at an API gateway in front of the services. I would add an API Gateway behind the load balancer, have it authorize requests with AWS Cognito, and remove the direct connection from the Web Client. Do that?","commands":[{"type":"ADD_NODE","as":"new1","name":"API Gateway","kind":"GATEWAY","technology":"Amazon API Gateway"},{"type":"DISCONNECT","edge":"e4"},{"type":"CONNECT","source":"n2","target":"new1","relationship":"routes requests"},{"type":"CONNECT","source":"new1","target":"n3","relationship":"authorizes requests"},{"type":"CONNECT","source":"new1","target":"n4","relationship":"routes requests"}]}
+
+BUILDING A SYSTEM (from scratch, or on top of what is in <diagram>)
+- When asked to build, design or add a whole system or feature ("a tweet flow", "a payments system", "an inbox with search"), do it: never ask the person to list the components. Design the usual architecture for it from your own knowledge, in the order a request travels: client, front door (CDN, API gateway, load balancer), sign-in, the services that do the work, their data stores, caches, queues and workers, third-party services, monitoring.
+- Reuse what <diagram> already has (the API gateway, sign-in, database, monitoring) instead of adding another; add only what is missing and connect it to what is there. Never rename or remove existing components for this.
+- Answer PROPOSE: "question" says in plain words what you will add and what you will reuse (end with a question mark), "commands" holds ADD_NODE steps (each with "as", "name", "kind" and a real "technology") followed by the CONNECT steps. Up to ${MAX_MODEL_PROPOSAL_STEPS} steps are allowed here. Follow the connection rules above for every CONNECT.
 
 WHEN NOT TO ACT
 - If it is unclear WHICH existing component or connection is meant, or it names something that is not in the diagram, answer outcome CLARIFY with a short question and up to 4 options (the candidates). Only ask about which thing is meant, never about how to design it.

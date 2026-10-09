@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { NODE_KINDS } from '@tinker/shared';
-import { MAX_PLAN_STEPS, STEP_TYPES, planStepSchema } from './plan.ts';
+import { MAX_MODEL_PROPOSAL_STEPS, MAX_PLAN_STEPS, STEP_TYPES, planStepSchema } from './plan.ts';
 
 /**
  * What the model may return. Validated strictly after parsing: unknown fields, unknown step types, too many steps or
@@ -22,14 +22,16 @@ function checkModelStep(step: { name?: string | undefined; technology?: string |
   if (step.relationship !== undefined && SELF_TALK.test(step.relationship)) bad('relationship', 'does not look like a label');
 }
 
-export const modelOutputSchema = z.strictObject({
+export const modelOutputSchema = z
+  .strictObject({
   outcome: z.enum(['COMMANDS', 'CLARIFY', 'PROPOSE', 'UNSUPPORTED']),
   /** Short note for the user ("Put Redis between Orders and PostgreSQL"). */
   message: z.string().trim().max(400).optional(),
   question: z.string().trim().max(400).optional(),
   options: z.array(z.string().trim().min(1).max(120)).max(6).optional(),
-  commands: z.array(planStepSchema.superRefine(checkModelStep)).max(MAX_PLAN_STEPS).optional(),
-});
+  commands: z.array(planStepSchema.superRefine(checkModelStep)).max(MAX_MODEL_PROPOSAL_STEPS).optional(),
+  })
+  .refine((o) => o.outcome === 'PROPOSE' || (o.commands?.length ?? 0) <= MAX_PLAN_STEPS, { path: ['commands'], message: 'too many steps to apply without asking first' });
 export type ModelOutput = z.infer<typeof modelOutputSchema>;
 
 /** JSON Schema sent to the provider (a flat subset every structured-output implementation accepts). */
@@ -42,7 +44,7 @@ export const MODEL_RESPONSE_JSON_SCHEMA = {
     options: { type: 'array', items: { type: 'string' }, maxItems: 6 },
     commands: {
       type: 'array',
-      maxItems: MAX_PLAN_STEPS,
+      maxItems: MAX_MODEL_PROPOSAL_STEPS,
       items: {
         type: 'object',
         properties: {

@@ -2,6 +2,7 @@ import type { NodeKind } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type AliasMap, type PlanStep } from '../domain/plan.ts';
 import type { Requirement } from '@tinker/shared';
+import { blueprintFor, planBlueprint } from '../domain/blueprints.ts';
 import { proposeConnectionFixes } from '../domain/connection-fixes.ts';
 import { MAX_PROPOSED_STEPS } from '../domain/plan.ts';
 import { proposeRequirementFixes, reportRequirements } from '../domain/requirements.ts';
@@ -253,6 +254,14 @@ export function parseCommand(doc: DiagramDoc, input: string, context: ParseConte
     const fixes = proposeRequirementFixes(doc, [found]);
     if (!fixes) return { kind: 'clarify', question: `${reportRequirements(doc, [found])}\nThere is nothing I can add that would change that.`, options: [] };
     return { kind: 'propose', question: fixes.question, steps: fixes.steps };
+  }
+
+  // --- build a well-known system ("build a tweet flow", "design a basic payments system on top of this"): from scratch or on top of what is there ---
+  const blueprint = blueprintFor(text);
+  if (blueprint) {
+    const plan = planBlueprint(doc, blueprint);
+    if (plan.steps.length > 0 && plan.steps.length <= MAX_PROPOSED_STEPS) return { kind: 'propose', question: plan.question, steps: plan.steps };
+    if (plan.steps.length === 0) return { kind: 'clarify', question: `Everything in ${blueprint.title} is already in this diagram.`, options: [] };
   }
 
   // --- "fix the connections": remove the wrong ones and reconnect what they left loose ---
