@@ -2,6 +2,7 @@ import { ApiError } from '../api/client';
 import { api, session } from '../document/instance';
 import { ConflictError, RefusedError, SessionClosedError } from '../document/session';
 import { useDiagramStore } from '../diagram/store';
+import { openRightTab } from '../shell/uiStore';
 import { messageToTurn, useConversationStore, type ConversationTurn } from './conversationStore';
 
 /** What the user sees when a typed command did not go through. Server messages are already user-facing. */
@@ -70,6 +71,23 @@ export async function syncConversation(diagramId: string): Promise<void> {
   }
 }
 
+
+/** What a dragged finding or requirement carries: the request to send to tinker. */
+export const PROMPT_DRAG_TYPE = 'application/x-tinker-prompt';
+
+/** Send a request to tinker from anywhere (a button, or a card dropped on the panel): switch to the chat and send it. */
+export async function askTinker(prompt: string): Promise<boolean> {
+  openRightTab('chat');
+  return submitAiCommand(prompt);
+}
+
+/** Show these components on the canvas, or hide them again when they are the ones already showing. */
+export function toggleHighlight(ids: readonly string[]): void {
+  const diagram = useDiagramStore.getState();
+  const same = ids.length > 0 && diagram.highlightedIds.length === ids.length && ids.every((id) => diagram.highlightedIds.includes(id));
+  if (same) diagram.clearHighlight();
+  else showOnDiagram(ids);
+}
 
 /** Highlight components on the canvas. Only ids that still exist are used; this is view state and never reaches the server. */
 export function showOnDiagram(ids: readonly string[]): void {

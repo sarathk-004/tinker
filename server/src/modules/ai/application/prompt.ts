@@ -23,6 +23,7 @@ STEPS (at most ${MAX_PLAN_STEPS}), field by field
 - CONNECT: source, target, optional relationship (a short protocol or label such as HTTP).
 - DISCONNECT: edge (preferred), or source and target.
 - INSERT_BETWEEN: source, target, name (the new component, REQUIRED), optional kind, technology, edge (when there are several connections between source and target).
+- <review> (when given) lists wrong connections and unconnected components found by a program; use it, and the aliases in it, when asked to fix, adjust or clean up.
 - When <requirements> are given, they are what the design must satisfy: prefer steps that satisfy open ones, and never remove a component a requirement depends on unless asked.
 - Never ask where something should go when the rules below tell you: connect it the usual way and say so. Ask only when nothing fits.
 - Only draw connections that are normal. Requests travel client -> DNS -> CDN -> firewall -> API gateway -> load balancer -> services; DNS, a CDN, a firewall and a load balancer never call services, caches or databases themselves; clients never reach databases or caches; databases, caches and storage only receive requests; services call caches, databases, queues, other services and third parties; queues deliver to workers. A CDN's origin is a load balancer, API gateway or storage, not a service.
@@ -36,8 +37,6 @@ EXAMPLES (aliases are illustrative)
   {"outcome":"COMMANDS","commands":[{"type":"INSERT_BETWEEN","source":"n2","target":"n3","edge":"e2","name":"Redis","kind":"CACHE","technology":"Redis"}]}
 - "add a billing service fed by an event queue from orders" with n2 = Orders:
   {"outcome":"COMMANDS","commands":[{"type":"ADD_NODE","as":"new1","name":"Event Queue","kind":"QUEUE"},{"type":"ADD_NODE","as":"new2","name":"Billing","kind":"SERVICE"},{"type":"CONNECT","source":"n2","target":"new1","relationship":"events"},{"type":"CONNECT","source":"new1","target":"new2"}]}
-- "make it better":
-  {"outcome":"CLARIFY","question":"What would you like to improve?","options":["Add a cache","Add a queue","Add authentication"]}
 
 ASKING BEFORE ADDING
 - Words for a KIND of component ("the database", "the cache", "the queue", "the gateway") mean the component of that kind that is in the diagram. If there are several, ask which (CLARIFY).
@@ -50,10 +49,16 @@ EXAMPLE
 - "put a cache between orders and the database" when the diagram has n1 = Orders and no database:
   {"outcome":"PROPOSE","question":"There is no database in the diagram yet. Should I add one and put a cache between Orders and it?","commands":[{"type":"ADD_NODE","as":"new1","name":"Database","kind":"DATABASE"},{"type":"ADD_NODE","as":"new2","name":"Cache","kind":"CACHE"},{"type":"CONNECT","source":"n1","target":"new2"},{"type":"CONNECT","source":"new2","target":"new1"}]}
 
+ADJUSTING AND FIXING (you may connect, disconnect, rewire, rename, add and remove)
+- When the person asks you to fix, adjust, improve, place, reroute or clean something up, DECIDE yourself using the rules above, <review> and <requirements>, and act. A design choice is not ambiguity. Never answer such a request with an open question about how to design it.
+- If your plan only connects, disconnects, renames or rewires components that already exist, answer COMMANDS. If it adds or removes components, answer PROPOSE: "question" says in plain words what you will change and why (end with a question mark), "commands" holds the concrete steps.
+- Example: "the web client reaches sign-in around the gateway, fix this" with n1 = Web Client, n2 = Load Balancer, n3 = AWS Cognito, n4 = Payment Service, e4 = n1 -> n3:
+  {"outcome":"PROPOSE","question":"Requests should be authorized at an API gateway in front of the services. I would add an API Gateway behind the load balancer, have it authorize requests with AWS Cognito, and remove the direct connection from the Web Client. Do that?","commands":[{"type":"ADD_NODE","as":"new1","name":"API Gateway","kind":"GATEWAY","technology":"Amazon API Gateway"},{"type":"DISCONNECT","edge":"e4"},{"type":"CONNECT","source":"n2","target":"new1","relationship":"routes requests"},{"type":"CONNECT","source":"new1","target":"n3","relationship":"authorizes requests"},{"type":"CONNECT","source":"new1","target":"n4","relationship":"routes requests"}]}
+
 WHEN NOT TO ACT
-- If the request is ambiguous, names something that is not in the diagram, or needs a choice, answer outcome CLARIFY with a short question and up to 4 options.
+- If it is unclear WHICH existing component or connection is meant, or it names something that is not in the diagram, answer outcome CLARIFY with a short question and up to 4 options (the candidates). Only ask about which thing is meant, never about how to design it.
 - If it is a question, small talk, or something these steps cannot express (including clearing the whole diagram), answer outcome UNSUPPORTED with a one-sentence message.
-- Never guess. Never output RESET.`;
+- Never guess which component is meant. Never output RESET.`;
 
 export interface HistoryTurn {
   role: 'USER' | 'ASSISTANT';
@@ -71,9 +76,9 @@ export function renderDiagram(doc: DiagramDoc): string {
 }
 
 /** Strip anything that could close or fake our delimiters so user text cannot escape its section. */
-const defang = (s: string) => s.replace(/<\/?(?:diagram|history|request|requirements)[^>]*>/gi, '');
+const defang = (s: string) => s.replace(/<\/?(?:diagram|history|request|requirements|review)[^>]*>/gi, '');
 
-export function buildPrompt(doc: DiagramDoc, history: readonly HistoryTurn[], text: string, requirements = ''): PromptBuild {
+export function buildPrompt(doc: DiagramDoc, history: readonly HistoryTurn[], text: string, requirements = '', review = ''): PromptBuild {
   const diagram = defang(renderDiagram(doc));
   if (diagram.length > PROMPT_LIMITS.diagramChars) return { ok: false, reason: 'DIAGRAM_TOO_LARGE' };
 
@@ -88,6 +93,6 @@ export function buildPrompt(doc: DiagramDoc, history: readonly HistoryTurn[], te
 
   return {
     ok: true,
-    content: `<diagram>\n${diagram}\n</diagram>\n${requirements ? `<requirements>\n${defang(requirements)}\n</requirements>\n` : ''}<history>\n${recent.join('\n')}\n</history>\n<request>\n${defang(text)}\n</request>`,
+    content: `<diagram>\n${diagram}\n</diagram>\n${requirements ? `<requirements>\n${defang(requirements)}\n</requirements>\n` : ''}${review ? `<review>\n${defang(review)}\n</review>\n` : ''}<history>\n${recent.join('\n')}\n</history>\n<request>\n${defang(text)}\n</request>`,
   };
 }

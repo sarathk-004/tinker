@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ArrowUpRight, Check, HelpCircle, History, Loader2, MoreHorizontal, Plus, Sparkles } from 'lucide-react';
-import { showOnDiagram, submitAiCommand } from '../ai/aiCommands';
+import { submitAiCommand, toggleHighlight } from '../ai/aiCommands';
 import { useConversationStore, type ConversationTurn } from '../ai/conversationStore';
 import { isReplyOption } from '../ai/replies';
 import { useDiagramStore } from '../diagram/store';
@@ -29,7 +29,7 @@ const pick = (option: string) => {
 
 const ShowOnDiagram: React.FC<{ ids: string[] }> = ({ ids }) => (
   <div className="mt-2.5 flex gap-2">
-    <button onClick={() => showOnDiagram(ids)} className="h-8 px-3 rounded-lg border border-line bg-surface hover:border-ink text-[12.5px] font-medium">Show on diagram</button>
+    <button onClick={() => toggleHighlight(ids)} className="h-8 px-3 rounded-lg border border-line bg-surface hover:border-ink text-[12.5px] font-medium">Show on diagram</button>
     <button onClick={() => useDiagramStore.getState().clearHighlight()} className="h-8 px-3 rounded-lg border border-line bg-surface hover:border-ink text-[12.5px] text-body">Clear</button>
   </div>
 );

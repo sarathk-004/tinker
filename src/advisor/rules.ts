@@ -54,6 +54,8 @@ export interface Finding {
   /** The components the finding is about (for "Show on diagram"). */
   nodeIds: string[];
   action?: FixAction;
+  /** What to tell tinker to fix it (sent when the finding is dropped on tinker or "Ask tinker" is pressed). */
+  prompt?: string;
 }
 
 const SEVERITY_ORDER: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
@@ -517,6 +519,7 @@ export function requirementFindings(requirements: readonly Requirement[], checks
       why: c.summary,
       fix: first ? `${first.label}.` : 'Change the design, or link the components that deliver it.',
       nodeIds: c.evidence,
+      prompt: `Meet the requirement "${r.title}"`,
       ...(first ? { action: toFixAction(first) } : {}),
     });
   }
@@ -547,6 +550,7 @@ export function connectionFindings(nodes: readonly ReviewNode[], edges: readonly
       why: j.reason ?? 'This is not how these components normally connect.',
       fix: j.instead ?? (j.reversed ? 'Usually the arrow goes the other way.' : 'Check that this is what you mean.'),
       nodeIds: [a.id, b.id],
+      prompt: `Remove the connection from ${a.name} to ${b.name}`,
       action: { type: 'disconnect', label: `Remove ${a.name} → ${b.name}`, edgeId: e.id },
     });
   }

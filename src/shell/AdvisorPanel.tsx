@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronRight, Eye, Lightbulb, Loader2, PlusCircle, Sparkles, X } from 'lucide-react';
 import { applyFix, useAdvisor } from '../advisor/useAdvisor';
 import { SEVERITY_LABEL, type Finding, type Severity } from '../advisor/rules';
-import { submitAiAsk, showOnDiagram } from '../ai/aiCommands';
+import { PROMPT_DRAG_TYPE, askTinker, submitAiAsk, toggleHighlight } from '../ai/aiCommands';
+import { findingPrompt } from '../advisor/prompt';
 import { useDiagramStore } from '../diagram/store';
 import { useWorkspaceStore } from '../workspace/workspaceStore';
 import { MONO_LABEL } from './Popover';
@@ -18,7 +19,16 @@ const FindingCard: React.FC<{ f: Finding; onDismiss: () => void }> = ({ f, onDis
   const [open, setOpen] = useState(f.severity === 'critical' || f.severity === 'high');
   const [busy, setBusy] = useState(false);
   return (
-    <div className="rounded-xl bg-surface border border-line p-3">
+    <div
+      className="rounded-xl bg-surface border border-line p-3 cursor-grab active:cursor-grabbing"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(PROMPT_DRAG_TYPE, findingPrompt(f));
+        e.dataTransfer.setData('text/plain', findingPrompt(f));
+        e.dataTransfer.effectAllowed = 'copy';
+      }}
+      title="Drag this onto tinker to ask it to fix this"
+    >
       <div className="flex items-start gap-2">
         <span className={`mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${DOT[f.severity]}`} />
         <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex-1 min-w-0 text-left">
@@ -40,8 +50,11 @@ const FindingCard: React.FC<{ f: Finding; onDismiss: () => void }> = ({ f, onDis
         </div>
       )}
       <div className="mt-2.5 flex items-center gap-2">
-        <button onClick={() => showOnDiagram(f.nodeIds)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-line bg-soft hover:border-ink text-[12px] font-medium text-ink">
+        <button onClick={() => toggleHighlight(f.nodeIds)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-line bg-soft hover:border-ink text-[12px] font-medium text-ink">
           <Eye className="w-3.5 h-3.5" /> Show
+        </button>
+        <button onClick={() => void askTinker(findingPrompt(f))} title="Send this to tinker and let it fix it" className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-line bg-soft hover:border-ink text-[12px] font-medium text-ink">
+          <Sparkles className="w-3.5 h-3.5" /> Ask tinker
         </button>
         {f.action && (
           <button

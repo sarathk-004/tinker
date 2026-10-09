@@ -49,6 +49,10 @@ export function useShortcuts(): void {
   const flow = useReactFlow();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isTypingTarget(e.target) && useDiagramStore.getState().highlightedIds.length > 0) {
+        useDiagramStore.getState().clearHighlight();
+        return;
+      }
       const action = actionForKey({ key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, typing: isTypingTarget(e.target) });
       if (!action) return;
       const store = useDiagramStore.getState();

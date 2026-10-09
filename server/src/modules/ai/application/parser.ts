@@ -2,6 +2,7 @@ import type { NodeKind } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type AliasMap, type PlanStep } from '../domain/plan.ts';
 import type { Requirement } from '@tinker/shared';
+import { proposeConnectionFixes } from '../domain/connection-fixes.ts';
 import { proposeRequirementFixes, reportRequirements } from '../domain/requirements.ts';
 import { archTypeOf, TYPE_LABEL } from '@tinker/shared';
 import { WIRING_EXPLANATION, suggestWiring, suggestWiringFor } from '../domain/wiring.ts';
@@ -242,6 +243,23 @@ export function parseCommand(doc: DiagramDoc, input: string, context: ParseConte
   const edgeAlias = (id: string) => aliases.edgeToAlias.get(id)!;
 
   let m: RegExpExecArray | null;
+
+  // --- one requirement, by its title: 'Meet the requirement "Pages load fast"' (what a dragged requirement sends) ---
+  if ((m = /^(?:meet|satisfy|fulfil+|address|cover|fix)\s+(?:the\s+|my\s+|our\s+)?requirement\s*:?\s*["'`\u201c](.+?)["'`\u201d]$/i.exec(text))) {
+    const wanted = norm(m[1]!);
+    const found = (context.requirements ?? []).find((r) => norm(r.title) === wanted) ?? (context.requirements ?? []).find((r) => norm(r.title).includes(wanted) || wanted.includes(norm(r.title)));
+    if (!found) return { kind: 'clarify', question: `I could not find a requirement called "${m[1]}". Open the Requirements tab to see them.`, options: [] };
+    const fixes = proposeRequirementFixes(doc, [found]);
+    if (!fixes) return { kind: 'clarify', question: `${reportRequirements(doc, [found])}\nThere is nothing I can add that would change that.`, options: [] };
+    return { kind: 'propose', question: fixes.question, steps: fixes.steps };
+  }
+
+  // --- "fix the connections": remove the wrong ones and reconnect what they left loose ---
+  if (/^(?:fix|correct|repair|clean up|sort out|resolve)\s+(?:all\s+)?(?:the\s+|these\s+|my\s+)?(?:(?:wrong|bad|incorrect|invalid|unusual)\s+)?(?:connections?|links?|arrows?|wiring|flow)$/i.test(text) || /^remove\s+(?:all\s+)?(?:the\s+)?(?:wrong|bad|incorrect|invalid)\s+(?:connections?|links?|arrows?)$/i.test(text)) {
+    const fixes = proposeConnectionFixes(doc);
+    if (!fixes) return { kind: 'clarify', question: 'I see no wrong connections in this diagram. Tell me which one looks wrong, for example "remove the connection from Route 53 to Payments".', options: [] };
+    return { kind: 'propose', question: fixes.question, steps: fixes.steps };
+  }
 
   // --- requirements: "meet the requirements" proposes what is missing; "check the requirements" reports ---
   if (/^(?:meet|satisfy|fulfil+|address|cover|fix|close|resolve)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?(?:(?:open|remaining|missing|unmet)\s+)?(?:requirements?|gaps?|nfrs?)(?:\s+gaps?)?$/i.test(text) || /^make\s+(?:it|this|the (?:design|diagram|architecture))\s+(?:meet|satisfy|fulfil+)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?requirements?$/i.test(text)) {

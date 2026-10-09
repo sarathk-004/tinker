@@ -4,6 +4,8 @@ import { ProviderError } from '../../src/modules/ai/providers/types.ts';
 import { parseCommand } from '../../src/modules/ai/application/parser.ts';
 import { buildPrompt } from '../../src/modules/ai/application/prompt.ts';
 import { proposeRequirementFixes, reportRequirements, requirementsForPrompt } from '../../src/modules/ai/domain/requirements.ts';
+import { SYSTEM_INSTRUCTION } from '../../src/modules/ai/application/prompt.ts';
+import { badConnections, proposeConnectionFixes, reviewForPrompt } from '../../src/modules/ai/domain/connection-fixes.ts';
 import { aiCmd, call, cmd, createDiagramFor, startHarness, type Harness } from '../support/harness.ts';
 import { mkDoc } from './helpers.ts';
 import type { Requirement } from '@tinker/shared';
@@ -69,6 +71,52 @@ describe('tinker knows the requirements', () => {
     expect(parseCommand(DOC(), 'which requirements are not met', ctx)).toMatchObject({ kind: 'clarify' });
     const empty = parseCommand(DOC(), 'meet the requirements');
     expect(empty).toMatchObject({ kind: 'clarify' });
+  });
+});
+
+describe('fixing connections and single requirements', () => {
+  const BAD = () =>
+    mkDoc(
+      [['Web Client', 'CLIENT'], ['CloudFront CDN', 'GATEWAY', 'Amazon CloudFront'], ['Route 53 DNS', 'GATEWAY', 'Amazon Route 53'], ['Network Load Balancer', 'GATEWAY', 'Elastic Load Balancing'], ['Payment Service'], ['Redis', 'CACHE']],
+      [['Web Client', 'CloudFront CDN'], ['CloudFront CDN', 'Route 53 DNS'], ['Route 53 DNS', 'Network Load Balancer'], ['Network Load Balancer', 'Payment Service'], ['Network Load Balancer', 'Redis']],
+    );
+
+  it('finds the wrong connections, and puts them in the review the model reads', () => {
+    expect(badConnections(BAD()).map((b) => `${b.from.name} > ${b.to.name}:${b.level}`)).toEqual(['CloudFront CDN > Route 53 DNS:wrong', 'Network Load Balancer > Redis:wrong']);
+    const review = reviewForPrompt(BAD());
+    expect(review).toContain('WRONG');
+    expect(review).toContain('e2 (n2 -> n3)');
+    expect(reviewForPrompt(mkDoc([['Web Client', 'CLIENT']]))).toContain('not connected to anything');
+    expect(reviewForPrompt(mkDoc([['Web Client', 'CLIENT'], ['Gateway', 'GATEWAY', 'API Gateway']], [['Web Client', 'Gateway']]))).toBe('');
+  });
+
+  it('"fix the connections" proposes removing the wrong ones and reconnecting what they left loose', () => {
+    const proposal = proposeConnectionFixes(BAD())!;
+    expect(proposal.steps.filter((s) => s.type === 'DISCONNECT')).toHaveLength(2);
+    expect(proposal.question).toMatch(/Do that\?$/);
+    for (const text of ['fix the connections', 'Please fix the wrong connections', 'clean up the wiring', 'remove the wrong connections']) {
+      expect(parseCommand(BAD(), text).kind, text).toBe('propose');
+    }
+    expect(parseCommand(DOC(), 'fix the connections')).toMatchObject({ kind: 'clarify' }); // nothing is wrong: it says so
+    expect(proposeConnectionFixes(DOC())).toBeNull();
+  });
+
+  it('a dragged requirement ("Meet the requirement ...") proposes just that one', () => {
+    const ctx = { requirements: REQS };
+    const r = parseCommand(DOC(), 'Meet the requirement "Customers can pay by card"', ctx);
+    expect(r.kind).toBe('propose');
+    if (r.kind === 'propose') {
+      expect(r.steps.filter((s) => s.type === 'ADD_NODE').map((s) => s.name)).toEqual(['Payment Service']);
+      expect(r.question).toContain('Payment Service');
+    }
+    expect(parseCommand(DOC(), 'Meet the requirement "No such thing"', ctx)).toMatchObject({ kind: 'clarify' });
+  });
+
+  it('the model is told to decide and act, not to ask how to design', () => {
+    expect(SYSTEM_INSTRUCTION).toContain('A design choice is not ambiguity');
+    expect(SYSTEM_INSTRUCTION).toContain('Never answer such a request with an open question');
+    expect(SYSTEM_INSTRUCTION).toContain('<review>');
+    expect(SYSTEM_INSTRUCTION).not.toContain('"make it better"');
   });
 });
 

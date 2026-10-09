@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Eye, Link2, Loader2, Pencil, Plus, PlusCircle, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Sparkles, ChevronDown, ChevronRight, CircleHelp, Eye, Link2, Loader2, Pencil, Plus, PlusCircle, Trash2, XCircle } from 'lucide-react';
 import { CATEGORY_LABEL, NFR_CATEGORIES, REQUIREMENT_PRIORITIES, STATUS_LABEL, summariseChecks, type NfrCategory, type Requirement, type RequirementCheck, type RequirementKind, type RequirementPriority, type RequirementStatus } from '../contracts';
 import { toFixAction } from '../advisor/rules';
 import { applyFix } from '../advisor/useAdvisor';
-import { showOnDiagram } from '../ai/aiCommands';
+import { PROMPT_DRAG_TYPE, askTinker, toggleHighlight } from '../ai/aiCommands';
 import { useDiagramStore } from '../diagram/store';
 import { useRequirementChecks, useRequirementsStore } from '../requirements/store';
 import { useWorkspaceStore } from '../workspace/workspaceStore';
@@ -169,8 +169,19 @@ const RequirementCard: React.FC<{ requirement: Requirement; check: RequirementCh
   const first = check?.fixes[0];
 
   if (editing) return <RequirementForm kind={r.kind} initial={r} onDone={() => setEditing(false)} />;
+  const open_ = status === 'GAP' || status === 'AT_RISK';
+  const prompt = `Meet the requirement "${r.title}"`;
   return (
-    <div className="rounded-2xl bg-surface lifted p-3">
+    <div
+      className="rounded-2xl bg-surface lifted p-3"
+      draggable={open_}
+      onDragStart={(e) => {
+        e.dataTransfer.setData(PROMPT_DRAG_TYPE, prompt);
+        e.dataTransfer.setData('text/plain', prompt);
+        e.dataTransfer.effectAllowed = 'copy';
+      }}
+      title={open_ ? 'Drag this onto tinker to ask it to meet this requirement' : undefined}
+    >
       <div className="flex items-start gap-2">
         <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="mt-0.5 p-0.5 rounded text-muted hover:text-ink" aria-label={open ? 'Hide details' : 'Show details'}>
           {open ? <ChevronDown className="w-4 h-4" aria-hidden /> : <ChevronRight className="w-4 h-4" aria-hidden />}
@@ -193,7 +204,7 @@ const RequirementCard: React.FC<{ requirement: Requirement; check: RequirementCh
       {(first || check?.evidence.length) && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
           {check && check.evidence.length > 0 && (
-            <button onClick={() => showOnDiagram(check.evidence)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-canvas text-[12px] font-medium text-ink hover:bg-fill">
+            <button onClick={() => toggleHighlight(check.evidence)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-canvas text-[12px] font-medium text-ink hover:bg-fill">
               <Eye className="w-3.5 h-3.5" aria-hidden /> Show
             </button>
           )}
@@ -213,13 +224,21 @@ const RequirementCard: React.FC<{ requirement: Requirement; check: RequirementCh
         </div>
       )}
 
+      {open_ && canEdit && (
+        <div className="mt-1.5 pl-6">
+          <button onClick={() => void askTinker(prompt)} className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-canvas text-[12px] font-medium text-ink hover:bg-fill">
+            <Sparkles className="w-3.5 h-3.5" aria-hidden /> Ask tinker to meet it
+          </button>
+        </div>
+      )}
+
       {open && (
         <div className="mt-3 pl-6 space-y-3">
           {r.detail && <p className="pretty text-[12.5px] leading-relaxed text-body">{r.detail}</p>}
           <div className="flex flex-wrap items-center gap-1.5">
             {linked.length === 0 && r.nodeIds.length === 0 && <span className="text-[12px] text-muted">No components linked yet.</span>}
             {linked.map((n) => (
-              <button key={n.id} onClick={() => showOnDiagram([n.id])} className="h-6 px-2 rounded-md bg-canvas text-[12px] text-ink hover:bg-fill">
+              <button key={n.id} onClick={() => toggleHighlight([n.id])} className="h-6 px-2 rounded-md bg-canvas text-[12px] text-ink hover:bg-fill">
                 {n.name}
               </button>
             ))}

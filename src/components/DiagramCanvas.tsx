@@ -71,6 +71,7 @@ export const DiagramCanvas: React.FC = () => {
   const addComponent = useAddComponent();
   const storeNodes = useDiagramStore((state) => state.nodes);
   const storeEdges = useDiagramStore((state) => state.edges);
+  const highlighted = useDiagramStore((state) => state.highlightedIds.length);
   const diagramId = useDiagramStore((state) => state.doc.diagram?.id ?? null);
   const notes = useDiagramStore((state) => state.doc.presentation.notes);
   const { fitView, screenToFlowPosition } = useReactFlow();
@@ -284,6 +285,12 @@ export const DiagramCanvas: React.FC = () => {
   return (
     <div className="relative w-full h-full bg-canvas" onDragOver={onDragOver} onDrop={onDrop}>
       {isEmpty && diagramId && <EmptyCanvas />}
+      {highlighted > 0 && (
+        <button onClick={() => useDiagramStore.getState().clearHighlight()} className="absolute left-1/2 top-3 z-20 -translate-x-1/2 h-8 pl-3 pr-2.5 rounded-full bg-inverse text-on-inverse text-[12.5px] font-medium flex items-center gap-1.5 shadow-lg">
+          Highlighting {highlighted} component{highlighted === 1 ? '' : 's'}
+          <span className="opacity-70">Clear (Esc)</span>
+        </button>
+      )}
 
       <ReactFlow
         nodes={nodes}
@@ -303,6 +310,7 @@ export const DiagramCanvas: React.FC = () => {
           useUi.getState().set({ selectedGroupPath: boxes.length === 1 && selNodes.length === 1 ? groupPathOfNodeId(boxes[0]!.id) : null });
         }}
         onPaneClick={(e) => {
+          if (useDiagramStore.getState().highlightedIds.length > 0) useDiagramStore.getState().clearHighlight();
           if (tool !== 'text') return;
           const p = screenToFlowPosition({ x: e.clientX, y: e.clientY });
           const note = noteActions.add(p.x - 20, p.y - 14);
