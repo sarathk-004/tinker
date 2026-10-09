@@ -61,7 +61,7 @@ export function chooseFiles(entries: ReadonlyArray<{ path: string; size?: number
   const depth = (p: string) => p.split('/').length;
   const small = entries.filter((e) => (e.size ?? 0) <= MAX_FILE_BYTES);
   const base = (p: string) => p.split('/').pop()!.toLowerCase();
-  const named = small.filter((e) => WANTED.has(base(e.path)) && !/(?:^|\/)(?:node_modules|vendor|dist|build|\.git|test|tests|examples?|docs?)\//i.test(e.path));
+  const named = small.filter((e) => WANTED.has(base(e.path)) && !/(?:^|\/)(?:node_modules|vendor|dist|build|\.git|\.devcontainer|\.github|test|tests|spec|e2e|integration-tests|fixtures?|examples?|docs?)\//i.test(e.path));
   const tf = small.filter((e) => e.path.toLowerCase().endsWith('.tf') && !/(?:^|\/)(?:node_modules|\.terraform|examples?|test)\//i.test(e.path)).slice(0, MAX_TF);
   return [...named, ...tf]
     .sort((a, b) => depth(a.path) - depth(b.path) || a.path.localeCompare(b.path))

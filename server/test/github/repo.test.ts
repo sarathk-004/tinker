@@ -74,7 +74,7 @@ describe('the plan from a repository', () => {
     if (!done.ok) throw new Error(JSON.stringify(done));
     expect(done.doc.graph.edges.length).toBeGreaterThan(3);
     expect(reviewDiagram(done.doc.graph, []).filter((f) => f.rule === 'connection' && f.severity === 'high').map((f) => f.title)).toEqual([]);
-    expect(plan.question).toMatch(/no API gateway/); // the unusual direct call is said out loud
+    expect(plan.question).toMatch(/I assumed .*API Gateway/); // what the repository does not say is marked as assumed
   });
   it('reuses components the diagram already has', () => {
     const base = executePlan(empty(), planFromRepo(empty(), shop())!.steps, buildAliases(empty()), () => randomUUID());

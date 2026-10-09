@@ -55,6 +55,8 @@ export function planFromRepo(doc: DiagramDoc, snap: RepoSnapshot): RepoPlan | nu
   const parts: string[] = [`I read ${snap.owner}/${snap.repo}${snap.language ? ` (${snap.language})` : ''} and found ${components.length} component${components.length === 1 ? '' : 's'} of its system.`];
   if (added.length > 0) parts.push(`I would add ${list(added)} and ${edges.length} connection${edges.length === 1 ? '' : 's'}.`);
   if (reused.length > 0) parts.push(`${list(reused)} ${reused.length === 1 ? 'is' : 'are'} already in your diagram, so I would reuse ${reused.length === 1 ? 'it' : 'them'}.`);
+  const assumed = components.filter((c) => c.evidence === 'assumed').map((c) => c.name);
+  if (assumed.length > 0) parts.push(`I assumed ${list(assumed)}: ${assumed.includes('API Gateway') ? 'with several services, clients should come in through one front door' : 'every system has users'}.`);
   parts.push('This comes from the dependency, Docker and infrastructure files, not from reading the code, so check the result.');
   if (snap.truncated) parts.push('The repository is large, so I only saw part of its file list.');
   parts.push(...wiring.notes);
