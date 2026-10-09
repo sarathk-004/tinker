@@ -9,6 +9,7 @@ import type { Pool } from './infrastructure/database/pool.ts';
 import { createConcurrencyLimiter } from './infrastructure/http/concurrency-limiter.ts';
 import { createRateLimiter, type RateLimiter } from './infrastructure/http/rate-limiter.ts';
 import { createGeminiProvider } from './modules/ai/providers/gemini.ts';
+import { createRepoReader } from './modules/github/repo-reader.ts';
 import { createRoutedProvider } from './modules/ai/providers/router.ts';
 import { disabledProvider } from './modules/ai/providers/fake.ts';
 import type { InterpretationProvider } from './modules/ai/providers/types.ts';
@@ -204,6 +205,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     access,
     deadlineMs: config.ai.deadlineMs,
     model: config.ai.model,
+    repoReader: createRepoReader({ token: config.ai.githubToken }),
     limiter: options.aiRateLimiter ?? createRateLimiter({ limit: config.ai.ratePerMinute }),
     concurrency: createConcurrencyLimiter({ max: config.ai.maxConcurrent }),
     // Without a database there is nothing to count in: model features are off in that situation anyway (no authentication either).

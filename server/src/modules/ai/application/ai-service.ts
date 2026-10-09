@@ -15,10 +15,14 @@ import { appendMessages, conversationBelongsTo, createConversation, getConversat
 import { ProviderError } from '../providers/types.ts';
 import type { AiAccess } from '../../ai-keys/ai-access.ts';
 import type { DailyUsage } from '../../usage/daily-usage.ts';
+import { RepoError, createRepoReader, parseRepoRef, type RepoReader } from '../../github/repo-reader.ts';
+import { planFromRepo } from '../../github/repo-plan.ts';
 import { NO_OPTION, YES_OPTION, classifyReply, readProposal } from './confirm.ts';
 import { interpretRequest, type AiSource } from './interpret.ts';
 
 export interface AiRuntime {
+  /** Reads a public GitHub repository for "build the system design from this repo" (no model involved). */
+  repoReader?: RepoReader;
   /** Whose model key each person's requests run on (their own, the server's, or none) and how a person manages their own key. */
   access: AiAccess;
   /** Total interpretation budget, including provider retries (D07). */
@@ -42,6 +46,7 @@ export interface AiDeps extends ServiceDeps {
 }
 
 const HISTORY_TURNS = 8;
+const defaultRepoReader = createRepoReader();
 
 /** Did the model's latest answer in this conversation ask a question about THIS version of the diagram (and nothing else came since)? */
 function isModelQuestion(metadata: unknown, version: number): boolean {
@@ -131,6 +136,25 @@ export async function executeAiCommand(deps: AiDeps, actor: Actor, diagramId: st
           if (!confirmed.ok) return refusal(pending.source, confirmed.error.message, { reason: confirmed.error.reason, stepIndex: confirmed.stepIndex, ...confirmed.error.details });
           return commit(pending.source, pending.steps);
         }
+      }
+
+      // "Build the design from github.com/owner/repo": read the repository (no model), detect its components, propose them for confirmation.
+      const repo = parseRepoRef(text);
+      if (repo) {
+        deps.ai.limiter.check(actor.userId);
+        let snapshot;
+        try {
+          snapshot = await (deps.ai.repoReader ?? defaultRepoReader)(repo);
+        } catch (error) {
+          if (error instanceof RepoError) return clarification('PARSER', error.message, [], current.version);
+          throw error;
+        }
+        const fromRepo = planFromRepo(doc, snapshot);
+        if (!fromRepo) return clarification('PARSER', `I read ${repo.owner}/${repo.repo} but could not recognise any components in its dependency, Docker or infrastructure files. Describe the system to me and I will draw it.`, [], current.version);
+        const offered = executePlan(doc, fromRepo.steps, buildAliases(doc), newId);
+        if (!offered.ok && offered.kind === 'CLARIFY') return clarification('PARSER', offered.question, offered.options, current.version);
+        if (!offered.ok) return refusal('PARSER', offered.error.message, { reason: offered.error.reason, stepIndex: offered.stepIndex, ...offered.error.details });
+        return proposal('PARSER', fromRepo.question, fromRepo.steps, current.version);
       }
 
       const history = request.conversationId ? await recentTurns(deps.pool, request.conversationId, HISTORY_TURNS) : [];

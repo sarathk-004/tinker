@@ -45,6 +45,8 @@ const envSchema = z
     GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
     /** The stronger model for demanding tasks (see modules/ai/application/router.ts). Unset: every task uses GEMINI_MODEL. */
     GEMINI_MODEL_LARGE: z.string().min(1).optional(),
+    /** Optional, server-side only: raises GitHub's rate limit when tinker reads a public repository. Never sent to the browser. */
+    GITHUB_TOKEN: z.string().min(8).optional(),
     /** `off` omits the setting. `minimal` is rejected by some models (it was by gemini-3.8-flash). */
     GEMINI_THINKING_LEVEL: z.enum(['off', 'minimal', 'low', 'medium', 'high']).default('low'),
     /**
@@ -123,6 +125,7 @@ export interface Config {
     apiKey: string | undefined;
     model: string;
     largeModel: string | undefined;
+    githubToken: string | undefined;
     thinkingLevel: 'off' | 'minimal' | 'low' | 'medium' | 'high';
     liveModel: string;
     /** Comma-separated, tried in order (the free tier of the older preview models allows only ~10 requests a day). */
@@ -187,6 +190,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
       apiKey: e.GEMINI_API_KEY,
       model: e.GEMINI_MODEL,
       largeModel: e.GEMINI_MODEL_LARGE,
+      githubToken: e.GITHUB_TOKEN,
       thinkingLevel: e.GEMINI_THINKING_LEVEL,
       liveModel: e.GEMINI_LIVE_MODEL,
       ttsModels: e.GEMINI_TTS_MODEL.split(',').map((m) => m.trim()).filter(Boolean),

@@ -148,6 +148,7 @@ const EmptyState: React.FC<{ canType: boolean }> = ({ canType }) => {
   const suggestions = [
     ...(hasRequirements ? ['Check the requirements', 'Meet the requirements'] : []),
     ...(nodeCount >= 2 && edgeCount === 0 ? ['Connect the components logically'] : []),
+    ...(nodeCount === 0 ? ['Build a basic payments system', 'Build the design from github.com/owner/repo'] : []),
     ...examples,
   ].slice(0, 4);
   return (
