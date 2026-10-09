@@ -231,3 +231,9 @@ Date for all records below: 2026-10-05 (I0). "User" = explicit answer in chat; "
 - "Fix the connections" and `Meet the requirement "Title"` are handled by rules (no model needed). Both are proposals that need confirmation, since they remove things.
 - Advisor findings and unmet requirements carry a prompt. Drag the card onto the tinker panel, or press "Ask tinker", to send it as a request.
 - Highlights clear on a click on empty canvas, on Esc, by pressing Show again, or with the "Clear" chip on the canvas.
+
+## One system model that the advice, review and tinker share (2026-10-09)
+- `server/src/modules/ai/domain/system-model.ts` is the start of tinker's own understanding of the system: what each component is, who sends to it and who it sends to, and what is missing or cannot work (a queue nothing feeds, a queue nothing reads, a worker nobody hands work to). It is computed from the diagram and the architecture table, so it cannot contradict the diagram.
+- Questions about how a component is or should be connected ("what should Amazon SQS be connected to", "where does the queue get its data") are answered from that model with no model request. The answer says what is true now, who could normally feed or receive from it, anything wrong around it, and the usual way to connect it.
+- The model is given the same facts (types, senders, receivers, PROBLEM lines) in its advice and change prompts, and is told never to say a component receives from itself or from something it is not connected to.
+- Next steps of the plan: a model router with deterministic fallbacks, an answer cache keyed on the diagram version, streamed wording, and decisions feeding the same model.

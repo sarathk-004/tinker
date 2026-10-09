@@ -5,6 +5,7 @@ import { authorizeDiagram } from '../../workspaces/access.ts';
 import { getDiagramRow } from '../../diagrams/persistence/diagrams.ts';
 import { loadRequirements } from '../../requirements/requirements.ts';
 import { requirementsForPrompt } from '../domain/requirements.ts';
+import { answerAboutConnections } from '../domain/system-model.ts';
 import { conversationBelongsTo, recentTurns } from '../persistence/conversations.ts';
 import { ProviderError } from '../providers/types.ts';
 import { ADVICE_RESPONSE_JSON_SCHEMA, ADVICE_SYSTEM_INSTRUCTION, adviceOutputSchema, analyzeQuestion, buildAdvicePrompt, fallbackAnswer, resolveHighlights, tidyAdviceOutput } from './advice.ts';
@@ -38,8 +39,14 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
     let answer: string | undefined;
     let source: AiAskResponse['source'] = 'ANALYZER';
     let modelHighlights: string[] = [];
+    // How a component is connected, and what should feed it, is answered from the system model: always consistent with the diagram, and no model request is used.
+    const connections = answerAboutConnections(doc, request.question, analysis.focusNodeIds);
+    if (connections) {
+      answer = connections.text;
+      analysis.affectedNodeIds = [...new Set([...analysis.affectedNodeIds, ...connections.nodeIds])];
+    }
     const providers = await deps.ai.access.providersFor(actor.userId);
-    if (providers.provider.available) {
+    if (!connections && providers.provider.available) {
       const history = request.conversationId ? await recentTurns(deps.pool, request.conversationId, HISTORY_TURNS) : [];
       const prompt = buildAdvicePrompt(doc, analysis, history, request.question, requirementsText);
       if (prompt.ok) {

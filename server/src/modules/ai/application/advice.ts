@@ -5,6 +5,7 @@ import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import type { Requirement } from '@tinker/shared';
 import { buildAliases } from '../domain/plan.ts';
 import { asksAboutRequirements, reportRequirements } from '../domain/requirements.ts';
+import { describeSystem } from '../domain/system-model.ts';
 import { PROMPT_LIMITS, renderDiagram, type HistoryTurn } from './prompt.ts';
 
 /**
@@ -64,6 +65,7 @@ export const ADVICE_SYSTEM_INSTRUCTION = `You explain a software architecture di
 
 You receive <diagram> (components n1.., connections e1..), <facts> (computed by a program, always correct), <history> and <request>.
 Rules
+- <facts> also says what each component IS (a queue, a load balancer, a service...), who it receives from and sends to, and any PROBLEM lines. Use those exactly: a queue only gets messages from what sends to it, and never from itself or from a load balancer. Never say a component receives from itself or from something it is not connected to.
 - Base every statement about dependencies, loops and impact on <facts>. Never work them out yourself and never contradict them.
 - An arrow A -> B means A sends to / calls B. "downstream" of X = everything X sends to, directly or through others (it loses its input if X fails). "upstream" of X = everything that sends to X (its requests fail if X fails).
 - Be concise: at most 6 short sentences, plain text, refer to components by NAME (never by alias n1/e1).
@@ -99,6 +101,7 @@ export function renderFacts(doc: DiagramDoc, analysis: Analysis): string {
   lines.push(`entry points (nothing sends to them): ${list(entryPoints(graph, adj))}`);
   lines.push(`end points (they send to nothing): ${list(exitPoints(graph, adj))}`);
   lines.push(`unconnected: ${list(isolatedNodes(graph, adj))}`);
+  if (everyone) lines.push(describeSystem(doc, a));
   return lines.join('\n');
 }
 

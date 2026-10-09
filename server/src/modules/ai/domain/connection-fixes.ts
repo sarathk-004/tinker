@@ -1,6 +1,7 @@
 import { archTypeOf, judgeConnection, type GraphNode } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type PlanStep } from './plan.ts';
+import { systemProblems } from './system-model.ts';
 import { suggestWiring } from './wiring.ts';
 
 const typeOf = (n: GraphNode) => archTypeOf({ name: n.name, kind: n.kind, technology: n.technology, icon: typeof n.metadata['icon'] === 'string' ? (n.metadata['icon'] as string) : null });
@@ -35,6 +36,7 @@ export function reviewForPrompt(doc: DiagramDoc): string {
   for (const b of badConnections(doc)) {
     lines.push(`- ${aliases.edgeToAlias.get(b.edgeId)} (${aliases.nodeToAlias.get(b.from.id)} -> ${aliases.nodeToAlias.get(b.to.id)}) is ${b.level === 'wrong' ? 'WRONG' : 'unusual'}: ${b.reason}${b.instead ? ` ${b.instead}` : ''}`);
   }
+  for (const p of systemProblems(doc)) lines.push(`- ${p.text}`);
   const touched = new Set(doc.graph.edges.flatMap((e) => [e.sourceNodeId, e.targetNodeId]));
   const loose = doc.graph.nodes.filter((n) => !touched.has(n.id));
   if (loose.length > 0) lines.push(`- not connected to anything: ${loose.map((n) => aliases.nodeToAlias.get(n.id)).join(', ')}`);
