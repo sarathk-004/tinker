@@ -135,7 +135,10 @@ function synchronousCycles(ix: Index): string[][] {
 }
 
 /** Components that do work on a request (the others, such as clients and data stores, end a path rather than add a step to it). */
-const isStep = (n: ReviewNode) => n.kind === 'SERVICE' || n.kind === 'GATEWAY' || n.kind === 'EXTERNAL';
+const isStep = (n: ReviewNode) => {
+  const t = archTypeOf({ name: n.name, kind: n.kind, technology: n.technology, icon: n.icon });
+  return t === 'service' || t === 'function' || t === 'worker' || t === 'external';
+};
 
 /** The longest chain of synchronous steps (queues end a chain). Cycles are skipped here: they have their own finding. */
 function longestChain(ix: Index): string[] {
@@ -393,10 +396,11 @@ export function reviewArchitecture(nodes: readonly ReviewNode[], edges: readonly
       rule: 'long-synchronous-chain',
       severity: 'medium',
       category: 'Performance',
-      title: `A request passes through ${chain.length} services and gateways in a row`,
+      title: `A request passes through ${chain.length} services in a row`,
       why: `${list(names(ix, chain))}: each one waits for the next, so their delays add up and the whole request is only as reliable as all of them together.`,
       fix: 'Shorten the path: let steps that do not change the answer happen afterwards through a queue, and merge components that always change together.',
       nodeIds: chain,
+      prompt: `Make the last step of this chain asynchronous: add a message queue between ${names(ix, chain)[chain.length - 2]} and ${names(ix, chain)[chain.length - 1]} so the work after the response happens later.`,
       key: idsKey(chain),
     });
   }

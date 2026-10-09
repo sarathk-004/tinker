@@ -139,13 +139,13 @@ describe('performance and scalability', () => {
   });
 
   it('a request that must pass through five or more services in a row is flagged with the whole chain; queues end a chain', () => {
-    const names5 = { S1: 'SERVICE', S2: 'SERVICE', S3: 'SERVICE', S4: 'SERVICE', S5: 'SERVICE' };
-    const chain: Array<[string, string]> = [['S1', 'S2'], ['S2', 'S3'], ['S3', 'S4'], ['S4', 'S5']];
+    const names5 = { Svc1: 'SERVICE', Svc2: 'SERVICE', Svc3: 'SERVICE', Svc4: 'SERVICE', Svc5: 'SERVICE' };
+    const chain: Array<[string, string]> = [['Svc1', 'Svc2'], ['Svc2', 'Svc3'], ['Svc3', 'Svc4'], ['Svc4', 'Svc5']];
     const g = graph(names5, chain);
     const f = reviewArchitecture(g.nodes, g.edges).find((x) => x.rule === 'long-synchronous-chain')!;
     expect(f.nodeIds).toHaveLength(5);
-    expect(rules(graph({ S1: 'SERVICE', S2: 'SERVICE', S3: 'SERVICE', S4: 'SERVICE' }, [['S1', 'S2'], ['S2', 'S3'], ['S3', 'S4']]))).not.toContain('long-synchronous-chain');
-    const cut = graph({ ...names5, Q: 'QUEUE' }, [['S1', 'S2'], ['S2', 'S3'], ['S3', 'Q'], ['Q', 'S4'], ['S4', 'S5']]);
+    expect(rules(graph({ Svc1: 'SERVICE', Svc2: 'SERVICE', Svc3: 'SERVICE', Svc4: 'SERVICE' }, [['Svc1', 'Svc2'], ['Svc2', 'Svc3'], ['Svc3', 'Svc4']]))).not.toContain('long-synchronous-chain');
+    const cut = graph({ ...names5, Q: 'QUEUE' }, [['Svc1', 'Svc2'], ['Svc2', 'Svc3'], ['Svc3', 'Q'], ['Q', 'Svc4'], ['Svc4', 'Svc5']]);
     expect(rules(cut)).not.toContain('long-synchronous-chain');
   });
 
@@ -220,5 +220,12 @@ describe('ordering, ids and the score', () => {
     const findings = reviewArchitecture(g.nodes, g.edges);
     expect(readinessScore(findings, 2)).toBeLessThan(80);
     expect(readinessScore(Array.from({ length: 30 }, () => findings[0]!), 2)).toBe(5);
+  });
+});
+
+describe('the normal front door is not a long chain', () => {
+  it('DNS, CDN, API gateway, load balancer and one service in a row is not flagged', () => {
+    const g = graph({ 'Route 53 DNS': ['GATEWAY', 'Amazon Route 53'], CloudFront: ['GATEWAY', 'Amazon CloudFront'], 'API Gateway': ['GATEWAY', 'Amazon API Gateway'], 'Network Load Balancer': ['GATEWAY', 'Elastic Load Balancing'], Payments: 'SERVICE' }, [['Route 53 DNS', 'CloudFront'], ['CloudFront', 'API Gateway'], ['API Gateway', 'Network Load Balancer'], ['Network Load Balancer', 'Payments']]);
+    expect(rules(g)).not.toContain('long-synchronous-chain');
   });
 });
