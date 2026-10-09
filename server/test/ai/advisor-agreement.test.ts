@@ -75,3 +75,25 @@ describe('advisor findings can be applied without a model', () => {
     expect(r.kind).toBe('propose');
   });
 });
+
+describe('a worker drawn with the queue shape', () => {
+  it('is a worker, so "nothing reads from the queue" is not raised about it, and the queue findings carry a request that works', async () => {
+    const { parseCommand } = await import('../../src/modules/ai/application/parser.ts');
+    const d = {
+      graph: {
+        nodes: [
+          { id: 'q', name: 'Amazon SQS', kind: 'QUEUE', technology: 'Amazon SQS', description: null, group: null, metadata: {} },
+          { id: 'w', name: 'Queue Worker', kind: 'QUEUE', technology: 'Worker Service', description: null, group: null, metadata: {} },
+          { id: 's', name: 'Payment Service', kind: 'SERVICE', technology: null, description: null, group: null, metadata: {} },
+        ],
+        edges: [{ id: 'e', sourceNodeId: 'q', targetNodeId: 'w', relationship: null, protocol: null, metadata: {} }],
+      },
+      presentation: { nodes: {}, edges: {} },
+    } as unknown as DiagramDoc;
+    const f = findingsFor(d, []);
+    expect(f.some((x) => x.rule === 'queue-without-consumer' && /Queue Worker/.test(x.title))).toBe(false);
+    const orphan = f.find((x) => x.rule === 'queue-without-producer')!;
+    expect(orphan.prompt).toBe('Connect Payment Service to Amazon SQS');
+    expect(parseCommand(d, orphan.prompt!).kind).toBe('steps');
+  });
+});

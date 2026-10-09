@@ -182,7 +182,8 @@ export function reviewArchitecture(nodes: readonly ReviewNode[], edges: readonly
   const gateways = ofKind(ix, 'GATEWAY');
   const databases = ofKind(ix, 'DATABASE');
   const caches = ofKind(ix, 'CACHE');
-  const queues = ofKind(ix, 'QUEUE');
+  const queues = ix.nodes.filter((n) => ['queue', 'topic', 'stream'].includes(archTypeOf({ name: n.name, kind: n.kind, technology: n.technology, icon: n.icon })));
+  const workers = ix.nodes.filter((n) => archTypeOf({ name: n.name, kind: n.kind, technology: n.technology, icon: n.icon }) === 'worker');
   const kindOf = (id: string) => ix.byId.get(id)?.kind;
 
   // ---- Security ----
@@ -291,6 +292,10 @@ export function reviewArchitecture(nodes: readonly ReviewNode[], edges: readonly
         why: `${list(names(ix, producers))} ${verb(producers.length, 'sends', 'send')} messages to ${q.name}, but no component takes them out. They pile up until the queue fills or the messages expire, and the work never happens.`,
         fix: `Connect ${q.name} to the component that should process its messages (a worker or service).`,
         nodeIds: [q.id, ...producers],
+        prompt: (() => {
+          const free = workers.find((w) => !producers.includes(w.id) && !(ix.inn.get(w.id) ?? []).includes(q.id));
+          return free ? `Connect ${q.name} to ${free.name}` : `Connect ${q.name} to ${q.name} Worker`;
+        })(),
       });
     } else if (consumers.length > 0 && producers.length === 0) {
       add({
@@ -301,6 +306,10 @@ export function reviewArchitecture(nodes: readonly ReviewNode[], edges: readonly
         why: `${list(names(ix, consumers))} ${verb(consumers.length, 'waits', 'wait')} for messages from ${q.name}, but nothing in this diagram puts any there.`,
         fix: `Connect the component that creates the work to ${q.name}.`,
         nodeIds: [q.id, ...consumers],
+        prompt: (() => {
+          const free = ix.nodes.find((n) => ['service', 'function'].includes(archTypeOf({ name: n.name, kind: n.kind, technology: n.technology, icon: n.icon })) && !consumers.includes(n.id));
+          return free ? `Connect ${free.name} to ${q.name}` : `Connect Producer Service to ${q.name}`;
+        })(),
       });
     }
   }

@@ -115,6 +115,8 @@ export function archTypeOf(n: ArchNode): ArchType {
   if (has(T.auth) && n.kind !== 'DATABASE') return 'auth';
   if (has(T.workflow)) return 'workflow';
   if (n.kind === 'EXTERNAL' || has(T.external)) return 'external';
+  // A worker or consumer is a worker even when it was drawn with the queue shape ("Queue Worker").
+  if (n.kind === 'QUEUE' && /\b(?:worker|consumer|processor)s?\b/i.test(`${n.name} ${n.technology ?? ''}`) && !/\b(?:sqs|sns|kinesis|kafka|rabbitmq|eventbridge|pub\/?sub|service bus)\b/i.test(`${n.technology ?? ''} ${n.icon ?? ''}`)) return 'worker';
   // Data and messaging: the kind is trusted, the name refines it.
   if (n.kind === 'CACHE') return 'cache';
   if (n.kind === 'QUEUE') return has(T.stream) ? 'stream' : has(T.topic) ? 'topic' : 'queue';
