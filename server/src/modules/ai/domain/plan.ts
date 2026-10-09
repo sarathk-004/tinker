@@ -9,6 +9,8 @@ import { settleNewNodes } from '../../diagrams/domain/layout.ts';
  * through the same diagram engine as manual edits. A plan commits atomically (all steps or nothing).
  */
 export const MAX_PLAN_STEPS = 8;
+/** A plan the PROGRAM made (not a model) may be longer, for example adding five components and connecting each. */
+export const MAX_PROPOSED_STEPS = 40;
 export const STEP_TYPES = ['ADD_NODE', 'REMOVE_NODE', 'RENAME_NODE', 'UPDATE_NODE', 'CONNECT', 'DISCONNECT', 'INSERT_BETWEEN'] as const;
 
 const alias = z.string().trim().min(1).max(40);

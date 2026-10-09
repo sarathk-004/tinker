@@ -2,13 +2,16 @@ import React from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { AWSIcon } from '../components/icons/AWSIcons';
 import { useDiagramStore } from '../diagram/store';
+import { useRequirementsStore } from '../requirements/store';
 import { MONO_LABEL } from './Popover';
-import { useUi } from './uiStore';
+import { openRightTab, useUi } from './uiStore';
 
 /** The bottom bar over the canvas: what is selected, with a way into its properties. Appears only when exactly one component is selected. */
 export const NodeBar: React.FC = () => {
   const selectedIds = useDiagramStore((s) => s.selectedNodeIds);
   const node = useDiagramStore((s) => (s.selectedNodeIds.length === 1 ? s.nodes.find((n) => n.id === s.selectedNodeIds[0]) : undefined));
+  const requirements = useRequirementsStore((s) => s.requirements);
+  const delivers = React.useMemo(() => requirements.filter((r) => node && r.nodeIds.includes(node.id)), [requirements, node]);
   if (selectedIds.length !== 1 || !node) return null;
   const { label, type, awsIcon, subType, group, description } = node.data;
   return (
@@ -18,6 +21,11 @@ export const NodeBar: React.FC = () => {
         <div className="text-[14px] font-semibold text-ink truncate leading-tight">{label}</div>
         <div className={`${MONO_LABEL} truncate mt-0.5`}>{[subType ?? type, group].filter(Boolean).join(' · ')}</div>
       </div>
+      {delivers.length > 0 && (
+        <button onClick={() => openRightTab('requirements')} title={delivers.map((r) => r.title).join('\n')} className="flex-shrink-0 h-6 px-2 rounded-md bg-blue-tint text-blue text-[11.5px] font-medium whitespace-nowrap">
+          {delivers.length} requirement{delivers.length === 1 ? '' : 's'}
+        </button>
+      )}
       {description && <div className="hidden md:block min-w-0 flex-1 pl-4 border-l border-fill text-[12.5px] text-body truncate">{description}</div>}
       <button onClick={() => useUi.getState().set({ editingNodeId: node.id })} className="ml-auto flex items-center gap-1 text-[13px] font-medium text-primary hover:text-primary-hover whitespace-nowrap">
         Edit properties <ArrowUpRight className="w-3.5 h-3.5" />

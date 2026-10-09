@@ -23,6 +23,7 @@ STEPS (at most ${MAX_PLAN_STEPS}), field by field
 - CONNECT: source, target, optional relationship (a short protocol or label such as HTTP).
 - DISCONNECT: edge (preferred), or source and target.
 - INSERT_BETWEEN: source, target, name (the new component, REQUIRED), optional kind, technology, edge (when there are several connections between source and target).
+- When <requirements> are given, they are what the design must satisfy: prefer steps that satisfy open ones, and never remove a component a requirement depends on unless asked.
 - kind is one of: ${NODE_KINDS.join(', ')}.
 - Include EVERY step the request needs: when you add components, also add the CONNECT steps that wire them to the diagram (use "as" aliases for the new ones). Otherwise use the fewest steps and never repeat a step. A request to place one component between two others is ONE INSERT_BETWEEN step.
 - To place a component on an existing connection use INSERT_BETWEEN; if there is no connection, use ADD_NODE then two CONNECT steps.
@@ -68,9 +69,9 @@ export function renderDiagram(doc: DiagramDoc): string {
 }
 
 /** Strip anything that could close or fake our delimiters so user text cannot escape its section. */
-const defang = (s: string) => s.replace(/<\/?(?:diagram|history|request)[^>]*>/gi, '');
+const defang = (s: string) => s.replace(/<\/?(?:diagram|history|request|requirements)[^>]*>/gi, '');
 
-export function buildPrompt(doc: DiagramDoc, history: readonly HistoryTurn[], text: string): PromptBuild {
+export function buildPrompt(doc: DiagramDoc, history: readonly HistoryTurn[], text: string, requirements = ''): PromptBuild {
   const diagram = defang(renderDiagram(doc));
   if (diagram.length > PROMPT_LIMITS.diagramChars) return { ok: false, reason: 'DIAGRAM_TOO_LARGE' };
 
@@ -85,6 +86,6 @@ export function buildPrompt(doc: DiagramDoc, history: readonly HistoryTurn[], te
 
   return {
     ok: true,
-    content: `<diagram>\n${diagram}\n</diagram>\n<history>\n${recent.join('\n')}\n</history>\n<request>\n${defang(text)}\n</request>`,
+    content: `<diagram>\n${diagram}\n</diagram>\n${requirements ? `<requirements>\n${defang(requirements)}\n</requirements>\n` : ''}<history>\n${recent.join('\n')}\n</history>\n<request>\n${defang(text)}\n</request>`,
   };
 }

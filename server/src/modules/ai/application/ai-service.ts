@@ -7,6 +7,7 @@ import type { RateLimiter } from '../../../infrastructure/http/rate-limiter.ts';
 import { runIdempotentPrepared, type ClassifyFailure, type Finish, type RunResult } from '../../../infrastructure/idempotency/mutation-requests.ts';
 import { authorizeDiagram } from '../../workspaces/access.ts';
 import { failure, versionConflict, type Actor, type ServiceDeps } from '../../diagrams/application/diagram-service.ts';
+import { loadRequirements } from '../../requirements/requirements.ts';
 import { getDiagramRow, insertPlanExecution, insertRevision, lockDiagramRow, updateDocument } from '../../diagrams/persistence/diagrams.ts';
 import { buildAliases, executePlan, type PlanStep } from '../domain/plan.ts';
 import { appendMessages, conversationBelongsTo, createConversation, getConversation, latestAssistantMessage, latestConversation, listConversations, recentTurns } from '../persistence/conversations.ts';
@@ -132,7 +133,8 @@ export async function executeAiCommand(deps: AiDeps, actor: Actor, diagramId: st
       }
 
       const history = request.conversationId ? await recentTurns(deps.pool, request.conversationId, HISTORY_TURNS) : [];
-      const interpretation = await interpretRequest({ doc, text, history, resolveProvider: async () => (await deps.ai.access.providersFor(actor.userId)).provider,
+      const requirements = await loadRequirements(deps.pool, diagramId);
+      const interpretation = await interpretRequest({ doc, text, history, requirements, resolveProvider: async () => (await deps.ai.access.providersFor(actor.userId)).provider,
         deadlineMs: deps.ai.deadlineMs,
         beforeProvider: async () => {
           deps.ai.limiter.check(actor.userId);

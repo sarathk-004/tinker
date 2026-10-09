@@ -9,6 +9,8 @@ import {
   addMemberRequestSchema,
   changeMemberRoleRequestSchema,
   createProjectRequestSchema,
+  createRequirementRequestSchema,
+  updateRequirementRequestSchema,
   createWorkspaceRequestSchema,
   moveDiagramRequestSchema,
   setDiagramIconRequestSchema,
@@ -36,6 +38,7 @@ import { AppError, parseOrThrow } from '../../../infrastructure/http/errors.ts';
 import type { RateLimiter } from '../../../infrastructure/http/rate-limiter.ts';
 import type { RunResult, TestHooks } from '../../../infrastructure/idempotency/mutation-requests.ts';
 import { listWorkspaces } from '../../workspaces/access.ts';
+import { createRequirement, deleteRequirement, listRequirements, updateRequirement } from '../../requirements/requirements.ts';
 import { createProject, deleteProject, getOverview, listProjectDiagrams, listProjects, listRecentDiagrams, moveDiagram, setDiagramIcon, updateProject } from '../../projects/projects.ts';
 import { createWorkspace } from '../../workspaces/workspace-service.ts';
 import { addMember, changeMemberRole, deleteWorkspace, getWorkspaceDetail, removeInvite, removeMember, updateWorkspace } from '../../workspaces/workspace-admin.ts';
@@ -245,6 +248,32 @@ export async function registerApiRoutes(root: FastifyInstance, deps: ApiDeps): P
       const { projectId } = parseOrThrow(projectParams, request.params, 'INVALID_REQUEST', 'Invalid project id.');
       return { diagrams: await listProjectDiagrams(pool, request.auth!.userId, projectId) };
     });
+    // Requirements of a diagram. Reading needs view access, changing needs edit access; none of it touches the drawing or its version.
+    const requirementParams = z.object({ requirementId: uuidSchema });
+    app.get(`${API_PREFIX}/diagrams/:diagramId/requirements`, async (request) => {
+      const { diagramId } = parseOrThrow(diagramParams, request.params, 'INVALID_REQUEST', 'Invalid diagram id.');
+      return { requirements: await listRequirements(pool, request.auth!.userId, diagramId) };
+    });
+    app.post(`${API_PREFIX}/diagrams/:diagramId/requirements`, async (request, reply) => {
+      const { diagramId } = parseOrThrow(diagramParams, request.params, 'INVALID_REQUEST', 'Invalid diagram id.');
+      const body = parseOrThrow(createRequirementRequestSchema, request.body, 'INVALID_REQUEST', 'Give the requirement a title (1 to 140 characters).');
+      adminLimiter.check(request.auth!.userId);
+      reply.status(201);
+      return createRequirement(pool, request.auth!.userId, diagramId, body);
+    });
+    app.patch(`${API_PREFIX}/requirements/:requirementId`, async (request) => {
+      const { requirementId } = parseOrThrow(requirementParams, request.params, 'INVALID_REQUEST', 'Invalid requirement id.');
+      const body = parseOrThrow(updateRequirementRequestSchema, request.body, 'INVALID_REQUEST', 'Those changes are not valid.');
+      adminLimiter.check(request.auth!.userId);
+      return updateRequirement(pool, request.auth!.userId, requirementId, body);
+    });
+    app.delete(`${API_PREFIX}/requirements/:requirementId`, async (request) => {
+      const { requirementId } = parseOrThrow(requirementParams, request.params, 'INVALID_REQUEST', 'Invalid requirement id.');
+      adminLimiter.check(request.auth!.userId);
+      await deleteRequirement(pool, request.auth!.userId, requirementId);
+      return { deleted: true as const };
+    });
+
     app.get(`${API_PREFIX}/overview`, async (request) => getOverview(pool, request.auth!.userId));
     app.get(`${API_PREFIX}/diagrams-recent`, async (request) => ({ diagrams: await listRecentDiagrams(pool, request.auth!.userId) }));
     app.post(`${API_PREFIX}/diagrams/:diagramId/icon`, async (request) => {

@@ -1,4 +1,6 @@
+import type { Requirement } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
+import { requirementsForPrompt } from '../domain/requirements.ts';
 import { MODEL_RESPONSE_JSON_SCHEMA, dropOverlongOptionalFields, modelOutputSchema } from '../domain/model-output.ts';
 import type { PlanStep } from '../domain/plan.ts';
 import { ProviderError, type InterpretationProvider } from '../providers/types.ts';
@@ -19,6 +21,8 @@ export interface InterpretInput {
   doc: DiagramDoc;
   text: string;
   history: readonly HistoryTurn[];
+  /** What the diagram has to do and how well: tinker plans with these in mind, and answers questions about them. */
+  requirements?: readonly Requirement[];
   /** Fixed provider (tests), or resolve one per person when the model is needed (`resolveProvider`). */
   provider?: InterpretationProvider;
   /** Looks up the provider for THIS person (their own key, or the server's). Only called when the parser had no answer. */
@@ -47,7 +51,7 @@ export interface InterpretInput {
  * ~2 s, with an occasional call that hangs).
  */
 export async function interpretRequest(input: InterpretInput): Promise<Interpretation> {
-  const parsed = parseCommand(input.doc, input.text);
+  const parsed = parseCommand(input.doc, input.text, { requirements: input.requirements ?? [] });
   if (parsed.kind === 'steps') return { kind: 'plan', source: 'PARSER', steps: parsed.steps, ...(parsed.note ? { note: parsed.note } : {}) };
   if (parsed.kind === 'clarify') return { kind: 'clarify', source: 'PARSER', question: parsed.question, options: parsed.options };
   if (parsed.kind === 'propose') return { kind: 'propose', source: 'PARSER', question: parsed.question, steps: parsed.steps };
@@ -55,7 +59,7 @@ export async function interpretRequest(input: InterpretInput): Promise<Interpret
   const provider = input.resolveProvider ? await input.resolveProvider() : input.provider;
   if (!provider || !provider.available) throw new ProviderError('disabled', 'AI commands are not available for this account right now.');
 
-  const prompt = buildPrompt(input.doc, input.history, input.text);
+  const prompt = buildPrompt(input.doc, input.history, input.text, requirementsForPrompt(input.doc, input.requirements ?? []));
   if (!prompt.ok) {
     return { kind: 'clarify', source: 'AI', question: 'This diagram is too large for AI commands. Try a precise command such as "connect Orders to Billing" instead.', options: [] };
   }

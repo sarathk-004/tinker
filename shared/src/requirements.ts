@@ -1,0 +1,388 @@
+import { z } from 'zod';
+import { uuidSchema } from './graph.ts';
+
+/**
+ * Requirements: what a diagram has to do (functional) and how well it has to do it (non-functional). They belong to one diagram, are kept
+ * apart from its drawing (editing one is not a new version), and are judged against the drawing by `evaluateRequirements`, the single place
+ * that decides whether a requirement looks met. The advisor, the review and tinker all use that one function, so they cannot disagree.
+ */
+export const REQUIREMENT_KINDS = ['FUNCTIONAL', 'NON_FUNCTIONAL'] as const;
+export const NFR_CATEGORIES = ['AVAILABILITY', 'PERFORMANCE', 'SCALABILITY', 'SECURITY', 'DURABILITY', 'CONSISTENCY', 'OBSERVABILITY', 'COMPLIANCE', 'COST', 'OTHER'] as const;
+export const REQUIREMENT_PRIORITIES = ['MUST', 'SHOULD', 'COULD'] as const;
+
+export const requirementKindSchema = z.enum(REQUIREMENT_KINDS);
+export const nfrCategorySchema = z.enum(NFR_CATEGORIES);
+export const requirementPrioritySchema = z.enum(REQUIREMENT_PRIORITIES);
+export type RequirementKind = z.infer<typeof requirementKindSchema>;
+export type NfrCategory = z.infer<typeof nfrCategorySchema>;
+export type RequirementPriority = z.infer<typeof requirementPrioritySchema>;
+
+export const MAX_REQUIREMENTS = 100;
+const links = z.array(uuidSchema).max(30);
+
+export const requirementSchema = z.strictObject({
+  id: uuidSchema,
+  kind: requirementKindSchema,
+  /** Only non-functional requirements have a category. */
+  category: nfrCategorySchema.nullable(),
+  title: z.string().min(1).max(140),
+  detail: z.string().max(1000).nullable(),
+  /** The measurable part, as written: "99.9%", "under 200 ms", "10k requests per second". */
+  target: z.string().max(80).nullable(),
+  priority: requirementPrioritySchema,
+  /** The components that deliver it, and the connections it is about. */
+  nodeIds: links,
+  edgeIds: links,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type Requirement = z.infer<typeof requirementSchema>;
+
+const textField = (max: number) => z.string().trim().max(max);
+export const createRequirementRequestSchema = z
+  .strictObject({
+    kind: requirementKindSchema,
+    category: nfrCategorySchema.optional(),
+    title: textField(140).min(1),
+    detail: textField(1000).optional(),
+    target: textField(80).optional(),
+    priority: requirementPrioritySchema.optional(),
+    nodeIds: links.optional(),
+    edgeIds: links.optional(),
+  })
+  .refine((r) => r.kind === 'NON_FUNCTIONAL' || r.category === undefined, { message: 'only non-functional requirements have a category', path: ['category'] });
+export type CreateRequirementRequest = z.infer<typeof createRequirementRequestSchema>;
+
+export const updateRequirementRequestSchema = z
+  .strictObject({
+    category: nfrCategorySchema.nullable().optional(),
+    title: textField(140).min(1).optional(),
+    detail: textField(1000).nullable().optional(),
+    target: textField(80).nullable().optional(),
+    priority: requirementPrioritySchema.optional(),
+    nodeIds: links.optional(),
+    edgeIds: links.optional(),
+  })
+  .refine((r) => Object.keys(r).length > 0, { message: 'nothing to change' });
+export type UpdateRequirementRequest = z.infer<typeof updateRequirementRequestSchema>;
+
+export const requirementListResponseSchema = z.strictObject({ requirements: z.array(requirementSchema) });
+
+export const CATEGORY_LABEL: Record<NfrCategory, string> = {
+  AVAILABILITY: 'Availability',
+  PERFORMANCE: 'Performance',
+  SCALABILITY: 'Scalability',
+  SECURITY: 'Security',
+  DURABILITY: 'Durability',
+  CONSISTENCY: 'Consistency',
+  OBSERVABILITY: 'Observability',
+  COMPLIANCE: 'Compliance',
+  COST: 'Cost',
+  OTHER: 'Other',
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Judging requirements against a drawing
+// ---------------------------------------------------------------------------------------------------------------------
+
+export interface EvalNode {
+  id: string;
+  name: string;
+  kind: string; // CLIENT, GATEWAY, SERVICE, DATABASE, CACHE, QUEUE, STORAGE, EXTERNAL, GENERIC
+  technology?: string | null | undefined;
+}
+export interface EvalEdge {
+  id: string;
+  source: string;
+  target: string;
+}
+
+/** MET: the drawing supports it. AT_RISK: something in the drawing works against it. GAP: something it needs is missing. UNCHECKED: cannot be judged from the drawing. */
+export type RequirementStatus = 'MET' | 'AT_RISK' | 'GAP' | 'UNCHECKED';
+
+/** A component to add, and where it connects, that would address a requirement. */
+export interface RequirementFix {
+  label: string;
+  component: { name: string; kind: 'GATEWAY' | 'CACHE' | 'QUEUE' | 'STORAGE' | 'SERVICE' | 'DATABASE'; technology: string; icon: string };
+  /** Existing components that should call the new one, and ones it should call. */
+  callers: string[];
+  callees: string[];
+  relationship: string;
+}
+
+export interface RequirementCheck {
+  requirementId: string;
+  status: RequirementStatus;
+  /** One line, in plain words, for a list. */
+  summary: string;
+  /** The components the judgement rests on (for "show on diagram"). */
+  evidence: string[];
+  fixes: RequirementFix[];
+}
+
+const txt = (n: EvalNode) => `${n.name} ${n.technology ?? ''}`.toLowerCase();
+const REDUNDANT = /\b(replica|replicas|standby|secondary|failover|multi.?az|multi.?region|cluster|autoscal\w*|auto.?scal\w*|ha)\b/i;
+const BACKUP = /\b(backup|snapshot|point.?in.?time|pitr)\b/i;
+const MONITOR = /(cloudwatch|x-?ray|grafana|prometheus|monitor|observab|datadog|sentry|new.?relic|tracing|logging|\blogs?\b|splunk|opentelemetry|otel)/i;
+const AUDIT = /(cloudtrail|audit|\bconfig\b)/i;
+const SECRETS = /(kms|secrets? manager|\bvault\b|parameter store)/i;
+const AUTH = /(cognito|\bauth|identity|keycloak|okta|auth0|\bsso\b|oauth|login)/i;
+const EDGE_GUARD = /(waf|cloudfront|\bcdn\b|shield|cloudflare|akamai|firewall)/i;
+const LB = /(load.?balancer|\balb\b|\belb\b|\bnlb\b|nginx|haproxy|traefik|envoy)/i;
+
+/** What the words of a functional requirement ask the system to be able to do, and what in a drawing would provide it. */
+const CAPABILITIES: ReadonlyArray<{ id: string; ask: RegExp; provides: RegExp; kinds?: string[]; label: string; add: RequirementFix['component']; callers: 'entry' | 'services' | 'clients'; relationship: string }> = [
+  { id: 'payments', ask: /payment|checkout|billing|invoice|subscription|refund|credit card|\bcard\b/i, provides: /pay|bill|checkout|stripe|invoice|subscription|braintree|adyen|razorpay/i, label: 'payments', add: { name: 'Payment Service', kind: 'SERVICE', technology: 'Payments', icon: 'ec2' }, callers: 'entry', relationship: 'takes payments' },
+  { id: 'search', ask: /search|find |filter|autocomplete|full.?text/i, provides: /search|opensearch|elastic|algolia|solr/i, label: 'search', add: { name: 'Search Index', kind: 'DATABASE', technology: 'Amazon OpenSearch', icon: 'opensearch' }, callers: 'services', relationship: 'searches' },
+  { id: 'notifications', ask: /notif|e-?mail|\bsms\b|push|alert|remind/i, provides: /notif|e-?mail|\bsms\b|\bses\b|\bsns\b|push|mail|twilio|sendgrid|alert/i, label: 'notifications', add: { name: 'Notifications', kind: 'QUEUE', technology: 'Amazon SNS', icon: 'sns' }, callers: 'services', relationship: 'publishes notifications' },
+  { id: 'files', ask: /upload|download|\bfiles?\b|image|photo|video|document|attachment|media|export/i, provides: /s3|storage|bucket|media|blob|\bfiles?\b/i, kinds: ['STORAGE'], label: 'file storage', add: { name: 'File Storage', kind: 'STORAGE', technology: 'Amazon S3', icon: 's3' }, callers: 'services', relationship: 'stores files' },
+  { id: 'auth', ask: /sign.?in|sign.?up|log.?in|login|authenticat|authori[sz]|register|\bsso\b|password|identity|account/i, provides: AUTH, label: 'sign-in', add: { name: 'Authentication', kind: 'SERVICE', technology: 'AWS Cognito', icon: 'cognito' }, callers: 'entry', relationship: 'authenticates users' },
+  { id: 'realtime', ask: /real.?time|live |chat|websocket|streaming|push updates/i, provides: /websocket|realtime|real-time|socket|chat|kinesis|appsync|pubsub|stream/i, label: 'real-time updates', add: { name: 'Realtime Gateway', kind: 'GATEWAY', technology: 'API Gateway (WebSocket)', icon: 'api-gateway' }, callers: 'clients', relationship: 'keeps a live connection' },
+  { id: 'analytics', ask: /report|analytic|dashboard|insight|business intelligence/i, provides: /analytic|report|warehouse|redshift|athena|quicksight|data lake|\bbi\b/i, label: 'reporting', add: { name: 'Analytics Warehouse', kind: 'DATABASE', technology: 'Amazon Redshift', icon: 'redshift' }, callers: 'services', relationship: 'loads data' },
+  { id: 'background', ask: /schedul|\bcron\b|batch|background|asynchronous|\basync\b|retry|queue|jobs?\b/i, provides: /queue|worker|job|cron|scheduler|batch|sqs|kafka|kinesis|eventbridge|step functions/i, kinds: ['QUEUE'], label: 'background work', add: { name: 'Job Queue', kind: 'QUEUE', technology: 'Amazon SQS', icon: 'sqs' }, callers: 'services', relationship: 'publishes jobs' },
+  { id: 'ml', ask: /recommend|machine learning|\bml\b|predict|classif|\bai\b|personali[sz]/i, provides: /sagemaker|\bml\b|model|recommend|bedrock|inference|\bai\b/i, label: 'machine learning', add: { name: 'ML Service', kind: 'SERVICE', technology: 'Amazon SageMaker', icon: 'sagemaker' }, callers: 'services', relationship: 'asks for predictions' },
+];
+
+interface Facts {
+  nodes: EvalNode[];
+  byId: Map<string, EvalNode>;
+  edges: EvalEdge[];
+  clients: EvalNode[];
+  entries: EvalNode[];
+  services: EvalNode[];
+  databases: EvalNode[];
+  caches: EvalNode[];
+  queues: EvalNode[];
+  storages: EvalNode[];
+  monitors: EvalNode[];
+  hasEdge(a: string, b: string): boolean;
+}
+
+function factsOf(nodes: readonly EvalNode[], edges: readonly EvalEdge[]): Facts {
+  const list = [...nodes];
+  const pick = (f: (n: EvalNode) => boolean) => list.filter(f);
+  const pair = new Set(edges.flatMap((e) => [`${e.source}|${e.target}`, `${e.target}|${e.source}`]));
+  return {
+    nodes: list,
+    byId: new Map(list.map((n) => [n.id, n])),
+    edges: [...edges],
+    clients: pick((n) => n.kind === 'CLIENT'),
+    entries: pick((n) => n.kind === 'GATEWAY' || LB.test(txt(n))),
+    services: pick((n) => n.kind === 'SERVICE' && !MONITOR.test(txt(n)) && !SECRETS.test(txt(n)) && !AUTH.test(txt(n))),
+    databases: pick((n) => n.kind === 'DATABASE'),
+    caches: pick((n) => n.kind === 'CACHE'),
+    queues: pick((n) => n.kind === 'QUEUE'),
+    storages: pick((n) => n.kind === 'STORAGE'),
+    monitors: pick((n) => MONITOR.test(txt(n))),
+    hasEdge: (a, b) => pair.has(`${a}|${b}`),
+  };
+}
+
+const names = (ns: readonly EvalNode[], max = 3) => (ns.length <= max ? ns.map((n) => n.name).join(', ') : `${ns.slice(0, max).map((n) => n.name).join(', ')} and ${ns.length - max} more`);
+const ids = (ns: readonly EvalNode[]) => ns.map((n) => n.id);
+
+/** The longest chain of calls from any component (cycles ignored), as a count of hops. */
+function longestChain(f: Facts): number {
+  const out = new Map<string, string[]>();
+  for (const e of f.edges) out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
+  const memo = new Map<string, number>();
+  const visit = (id: string, seen: Set<string>): number => {
+    if (memo.has(id)) return memo.get(id)!;
+    let best = 0;
+    for (const next of out.get(id) ?? []) if (!seen.has(next)) best = Math.max(best, 1 + visit(next, new Set([...seen, next])));
+    memo.set(id, best);
+    return best;
+  };
+  return Math.max(0, ...f.nodes.map((n) => visit(n.id, new Set([n.id]))));
+}
+
+const fix = (label: string, component: RequirementFix['component'], callers: EvalNode[], callees: EvalNode[], relationship: string): RequirementFix => ({ label, component, callers: ids(callers), callees: ids(callees), relationship });
+
+function percent(text: string): number | null {
+  const m = /(\d{2,3}(?:\.\d+)?)\s*%/.exec(text);
+  return m ? Number(m[1]) : null;
+}
+function milliseconds(text: string): number | null {
+  const m = /(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?)\b/i.exec(text);
+  if (!m) return null;
+  return /^m/i.test(m[2]!) ? Number(m[1]) : Number(m[1]) * 1000;
+}
+
+type Judge = Pick<RequirementCheck, 'status' | 'summary' | 'evidence' | 'fixes'>;
+const done = (summary: string, evidence: EvalNode[] = []): Judge => ({ status: 'MET', summary, evidence: ids(evidence), fixes: [] });
+const risk = (summary: string, evidence: EvalNode[], fixes: RequirementFix[] = []): Judge => ({ status: 'AT_RISK', summary, evidence: ids(evidence), fixes });
+const gap = (summary: string, fixes: RequirementFix[] = [], evidence: EvalNode[] = []): Judge => ({ status: 'GAP', summary, evidence: ids(evidence), fixes });
+const unchecked = (summary: string): Judge => ({ status: 'UNCHECKED', summary, evidence: [], fixes: [] });
+
+function judgeFunctional(r: Requirement, f: Facts): Judge {
+  const linked = r.nodeIds.map((id) => f.byId.get(id)).filter((n): n is EvalNode => !!n);
+  if (r.nodeIds.length > 0 && linked.length === 0) return gap('Every component it was linked to has been removed. Link the ones that deliver it now.');
+  if (linked.length > 0) return done(`Delivered by ${names(linked)}.`, linked);
+
+  const words = `${r.title} ${r.detail ?? ''}`;
+  const wanted = CAPABILITIES.filter((c) => c.ask.test(words));
+  if (wanted.length === 0) return unchecked('Link the components that deliver this, so it can be checked.');
+  const missing: RequirementFix[] = [];
+  const present: EvalNode[] = [];
+  for (const c of wanted) {
+    const found = f.nodes.filter((n) => c.provides.test(txt(n)) || (c.kinds ?? []).includes(n.kind));
+    if (found.length > 0) {
+      present.push(...found);
+      continue;
+    }
+    const from = c.callers === 'clients' ? f.clients : c.callers === 'entry' ? (f.entries.length > 0 ? f.entries : f.services.slice(0, 1)) : f.services;
+    const to = c.callers === 'clients' ? f.entries.slice(0, 1) : [];
+    missing.push(fix(`Add ${c.add.name}`, c.add, from.slice(0, 4), to, c.relationship));
+  }
+  if (missing.length > 0) return gap(`Nothing in the diagram looks like it provides ${wanted.map((c) => c.label).join(' and ')}.`, missing, present);
+  return done(`Looks covered by ${names(present)}. Link it to confirm.`, present);
+}
+
+function judgeNonFunctional(r: Requirement, f: Facts): Judge {
+  const text = `${r.title} ${r.detail ?? ''} ${r.target ?? ''}`;
+  const apps = f.services;
+  const category = r.category ?? 'OTHER';
+  const redundant = (n: EvalNode) => REDUNDANT.test(txt(n));
+
+  switch (category) {
+    case 'AVAILABILITY': {
+      if (f.nodes.length === 0) return unchecked('Nothing is drawn yet.');
+      const problems: string[] = [];
+      const evidence: EvalNode[] = [];
+      const fixes: RequirementFix[] = [];
+      const strict = (percent(text) ?? 99) >= 99.9;
+      if (apps.length > 0 && f.entries.length === 0) {
+        problems.push('traffic reaches the services with no load balancer in front');
+        fixes.push(fix('Add a load balancer', { name: 'Load Balancer', kind: 'GATEWAY', technology: 'Application Load Balancer', icon: 'alb' }, f.clients.slice(0, 3), apps.slice(0, 6), 'balances traffic'));
+        evidence.push(...apps.slice(0, 3));
+      }
+      const single = f.databases.filter((d) => !redundant(d));
+      if (single.length > 0) {
+        problems.push(`${names(single)} ${single.length === 1 ? 'has' : 'have'} no replica or multi-AZ setup`);
+        evidence.push(...single);
+      }
+      if (strict && apps.length === 1 && !redundant(apps[0]!)) {
+        problems.push(`${apps[0]!.name} is the only service, so it is a single point of failure`);
+        evidence.push(apps[0]!);
+      }
+      return problems.length === 0 ? done('Redundancy is in place where it matters.', [...f.entries, ...f.databases]) : risk(`${problems[0]![0]!.toUpperCase()}${problems[0]!.slice(1)}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''}.`, evidence, fixes);
+    }
+    case 'PERFORMANCE': {
+      if (f.nodes.length === 0) return unchecked('Nothing is drawn yet.');
+      const problems: string[] = [];
+      const evidence: EvalNode[] = [];
+      const fixes: RequirementFix[] = [];
+      const readers = apps.filter((s) => f.databases.some((d) => f.hasEdge(s.id, d.id)));
+      if (readers.length > 0 && f.caches.length === 0) {
+        problems.push(`${names(readers)} read${readers.length === 1 ? 's' : ''} from a database with no cache in between`);
+        evidence.push(...readers);
+        fixes.push(fix('Add a cache', { name: 'Cache', kind: 'CACHE', technology: 'ElastiCache / Redis', icon: 'redis' }, readers.slice(0, 4), [], 'caches reads'));
+      }
+      const limit = milliseconds(text);
+      const hops = longestChain(f);
+      if (limit !== null && limit <= 300 && hops >= 5) problems.push(`a request passes through ${hops} hops, which is a lot for ${r.target ?? 'that target'}`);
+      if (f.storages.length > 0 && f.clients.length > 0 && !f.nodes.some((n) => EDGE_GUARD.test(txt(n)))) {
+        problems.push('files are served with no CDN in front');
+        fixes.push(fix('Add a CDN', { name: 'CDN', kind: 'GATEWAY', technology: 'Amazon CloudFront', icon: 'cloudfront' }, f.clients.slice(0, 3), f.entries.slice(0, 1), 'serves cached content'));
+      }
+      return problems.length === 0 ? done('No obvious slow path: reads are cached and chains are short.', f.caches) : risk(`${problems[0]![0]!.toUpperCase()}${problems[0]!.slice(1)}.`, evidence, fixes);
+    }
+    case 'SCALABILITY': {
+      if (apps.length === 0) return unchecked('Add the services first.');
+      const problems: string[] = [];
+      const fixes: RequirementFix[] = [];
+      if (f.entries.length === 0) {
+        problems.push('there is no load balancer to spread traffic across instances');
+        fixes.push(fix('Add a load balancer', { name: 'Load Balancer', kind: 'GATEWAY', technology: 'Application Load Balancer', icon: 'alb' }, f.clients.slice(0, 3), apps.slice(0, 6), 'balances traffic'));
+      }
+      if (f.queues.length === 0 && apps.length > 1) {
+        problems.push('there is no queue to absorb bursts between services');
+        fixes.push(fix('Add a queue', { name: 'Job Queue', kind: 'QUEUE', technology: 'Amazon SQS', icon: 'sqs' }, apps.slice(0, 1), [], 'publishes work'));
+      }
+      return problems.length === 0 ? done('Traffic is balanced and work can be queued.', [...f.entries, ...f.queues]) : risk(`${problems[0]![0]!.toUpperCase()}${problems[0]!.slice(1)}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''}.`, apps.slice(0, 3), fixes);
+    }
+    case 'SECURITY': {
+      if (f.nodes.length === 0) return unchecked('Nothing is drawn yet.');
+      const problems: string[] = [];
+      const fixes: RequirementFix[] = [];
+      const hasAuth = f.nodes.some((n) => AUTH.test(txt(n)));
+      const guarded = f.nodes.some((n) => EDGE_GUARD.test(txt(n)));
+      const direct = f.clients.filter((c) => f.databases.some((d) => f.hasEdge(c.id, d.id)));
+      if (direct.length > 0) problems.push(`${names(direct)} talk${direct.length === 1 ? 's' : ''} straight to a database`);
+      if (f.clients.length > 0 && !hasAuth) {
+        problems.push('nothing handles sign-in');
+        fixes.push(fix('Add authentication', { name: 'Authentication', kind: 'SERVICE', technology: 'AWS Cognito', icon: 'cognito' }, f.entries.slice(0, 1).concat(f.entries.length === 0 ? f.clients.slice(0, 1) : []), [], 'authenticates users'));
+      }
+      if (f.clients.length > 0 && !guarded) {
+        problems.push('the public entry has no firewall or CDN');
+        fixes.push(fix('Add a firewall', { name: 'Web Firewall', kind: 'GATEWAY', technology: 'AWS WAF', icon: 'waf' }, f.clients.slice(0, 3), f.entries.slice(0, 1), 'filters requests'));
+      }
+      return problems.length === 0 ? done('Sign-in and edge protection are present.', f.nodes.filter((n) => AUTH.test(txt(n)) || EDGE_GUARD.test(txt(n)))) : risk(`${problems[0]![0]!.toUpperCase()}${problems[0]!.slice(1)}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''}.`, direct, fixes);
+    }
+    case 'DURABILITY': {
+      const stores = [...f.databases, ...f.storages];
+      if (stores.length === 0) return unchecked('There is no data store in the diagram yet.');
+      const unprotected = stores.filter((s) => !redundant(s) && !BACKUP.test(txt(s)));
+      const hasBackup = f.nodes.some((n) => BACKUP.test(txt(n)));
+      if (unprotected.length === 0 || hasBackup) return done(hasBackup ? 'A backup service is in the diagram.' : 'Data stores are replicated.', stores);
+      return risk(`${names(unprotected)} ${unprotected.length === 1 ? 'has' : 'have'} no backup or replica.`, unprotected, [fix('Add backups', { name: 'Backups', kind: 'STORAGE', technology: 'AWS Backup', icon: 'backup' }, unprotected.slice(0, 4), [], 'is backed up to')]);
+    }
+    case 'CONSISTENCY': {
+      const strong = /strong|strict|linear|immediate|acid|transaction/i.test(text);
+      if (strong && f.caches.length > 0) return risk(`${names(f.caches)} can serve stale data, which works against ${r.target ?? 'strong consistency'}. Decide how it is invalidated.`, f.caches);
+      if (f.databases.length === 0) return unchecked('There is no data store in the diagram yet.');
+      return done(strong ? 'No cache in the way of reading what was just written.' : 'Nothing in the diagram works against it.', f.databases);
+    }
+    case 'OBSERVABILITY': {
+      if (apps.length === 0 && f.nodes.length === 0) return unchecked('Nothing is drawn yet.');
+      return f.monitors.length > 0 ? done(`${names(f.monitors)} watches the system.`, f.monitors) : gap('Nothing collects metrics, logs or traces.', [fix('Add monitoring', { name: 'Monitoring', kind: 'SERVICE', technology: 'Amazon CloudWatch', icon: 'cloudwatch' }, apps.slice(0, 6), [], 'sends metrics and logs')]);
+    }
+    case 'COMPLIANCE': {
+      const audit = f.nodes.some((n) => AUDIT.test(txt(n)));
+      const keys = f.nodes.some((n) => SECRETS.test(txt(n)));
+      if (audit && keys) return done('Auditing and key management are in the diagram.', f.nodes.filter((n) => AUDIT.test(txt(n)) || SECRETS.test(txt(n))));
+      const fixes: RequirementFix[] = [];
+      const stores = [...f.databases, ...f.storages].slice(0, 4);
+      if (!audit) fixes.push(fix('Add audit logging', { name: 'Audit Log', kind: 'SERVICE', technology: 'AWS CloudTrail', icon: 'cloudtrail' }, apps.slice(0, 4), [], 'records activity'));
+      if (!keys && stores.length > 0) fixes.push(fix('Add key management', { name: 'Key Management', kind: 'SERVICE', technology: 'AWS KMS', icon: 'kms' }, stores, [], 'encrypts with'));
+      return risk(`${!audit && !keys ? 'No audit logging or key management' : !audit ? 'No audit logging' : 'No key management'} is drawn.`, apps.slice(0, 2), fixes);
+    }
+    case 'COST':
+      return unchecked('Cost cannot be judged from a diagram. Review it with real usage numbers.');
+    default:
+      return unchecked(r.nodeIds.length > 0 ? 'Linked to components; judge it by hand.' : 'Link the components it concerns, and judge it by hand.');
+  }
+}
+
+/** Judge every requirement against the drawing. Pure and deterministic: the same drawing and requirements always give the same answers. */
+export function evaluateRequirements(nodes: readonly EvalNode[], edges: readonly EvalEdge[], requirements: readonly Requirement[]): RequirementCheck[] {
+  const f = factsOf(nodes, edges);
+  return requirements.map((r) => {
+    const judged = r.kind === 'FUNCTIONAL' ? judgeFunctional(r, f) : judgeNonFunctional(r, f);
+    // A requirement tied to specific components is judged against what they are, when they are gone it is a gap.
+    return { requirementId: r.id, ...judged };
+  });
+}
+
+/** How many of each status: for headings and the readiness score. */
+export function summariseChecks(checks: readonly RequirementCheck[]): Record<RequirementStatus, number> {
+  const out: Record<RequirementStatus, number> = { MET: 0, AT_RISK: 0, GAP: 0, UNCHECKED: 0 };
+  for (const c of checks) out[c.status] += 1;
+  return out;
+}
+
+export const STATUS_LABEL: Record<RequirementStatus, string> = { MET: 'Looks met', AT_RISK: 'At risk', GAP: 'Not covered', UNCHECKED: 'Not checked' };
+
+/** The requirements as plain text for a model prompt or a chat answer: kind, category, target, priority, and how the drawing stands. */
+export function renderRequirements(requirements: readonly Requirement[], checks: readonly RequirementCheck[], nodeName: (id: string) => string | undefined): string {
+  if (requirements.length === 0) return '';
+  const byId = new Map(checks.map((c) => [c.requirementId, c]));
+  const line = (r: Requirement) => {
+    const c = byId.get(r.id);
+    const linked = r.nodeIds.map(nodeName).filter(Boolean).join(', ');
+    return `- [${r.priority}] ${r.title}${r.target ? ` (target: ${r.target})` : ''}${r.category ? ` {${CATEGORY_LABEL[r.category]}}` : ''}${linked ? ` -> ${linked}` : ''}: ${c ? `${STATUS_LABEL[c.status]}. ${c.summary}` : 'not checked'}`;
+  };
+  const fr = requirements.filter((r) => r.kind === 'FUNCTIONAL');
+  const nfr = requirements.filter((r) => r.kind === 'NON_FUNCTIONAL');
+  return [fr.length ? `Functional requirements:\n${fr.map(line).join('\n')}` : '', nfr.length ? `Non-functional requirements:\n${nfr.map(line).join('\n')}` : ''].filter(Boolean).join('\n');
+}

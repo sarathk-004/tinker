@@ -4,6 +4,7 @@ import { AiKeyDialog } from '../components/AiKeyDialog';
 import { SettingsDialog } from '../components/SettingsDialog';
 import { WorkspaceSettingsDialog } from '../components/WorkspaceSettingsDialog';
 import { Dashboard } from './Dashboard';
+import { useRequirementsSync } from '../requirements/store';
 import { ProjectPage } from './ProjectPage';
 import { WorkspacePage } from './WorkspacePage';
 import { ChatHistoryDialog } from '../components/ChatHistoryDialog';
@@ -35,6 +36,7 @@ export const AppShell: React.FC = () => (
 
 const ShellBody: React.FC = () => {
   useShortcuts();
+  useRequirementsSync();
   const navOpen = useUi((s) => s.navOpen);
   const chatOpen = useUi((s) => s.chatOpen);
   const editingNodeId = useUi((s) => s.editingNodeId);

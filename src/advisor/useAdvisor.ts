@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDiagramStore } from '../diagram/store';
 import type { NewNodeSpec } from '../diagram/adapters';
-import { readinessScore, reviewArchitecture, type ComponentSpec, type Finding, type FixAction } from './rules';
+import { useRequirementChecks, useRequirementsStore } from '../requirements/store';
+import { readinessScore, requirementFindings, reviewArchitecture, type ComponentSpec, type Finding, type FixAction } from './rules';
 
 const storageKey = (diagramId: string) => `tinker_advisor_dismissed:${diagramId}`;
 
@@ -30,6 +31,11 @@ export async function applyFix(action: FixAction): Promise<void> {
     if (!id) return;
     await store.connect(action.source, id);
     await store.connect(id, action.target);
+  } else if (action.type === 'addWired') {
+    const id = await store.addNode(toSpec(action.component));
+    if (!id) return;
+    for (const caller of action.callers) await store.connect(caller, id, action.relationship);
+    for (const callee of action.callees) await store.connect(id, callee, action.relationship);
   } else if (action.type === 'addAfter') {
     const id = await store.addNode(toSpec(action.component));
     if (id) await store.connect(action.from, id, action.relationship);
@@ -55,13 +61,17 @@ export function useAdvisor(): Advisor {
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => loadDismissed(diagramId));
   useEffect(() => setDismissedIds(loadDismissed(diagramId)), [diagramId]);
 
+  const requirements = useRequirementsStore((s) => s.requirements);
+  const checks = useRequirementChecks();
   const all = useMemo(
-    () =>
-      reviewArchitecture(
+    () => [
+      ...requirementFindings(requirements, checks),
+      ...reviewArchitecture(
         graphNodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, technology: n.technology, group: typeof n.metadata['group'] === 'string' ? (n.metadata['group'] as string) : undefined })),
         graphEdges.map((e) => ({ id: e.id, source: e.sourceNodeId, target: e.targetNodeId, relationship: e.relationship })),
       ),
-    [graphNodes, graphEdges],
+    ],
+    [graphNodes, graphEdges, requirements, checks],
   );
 
   const persist = useCallback(

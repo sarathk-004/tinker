@@ -12,7 +12,7 @@ const DOT: Record<Severity, string> = { critical: 'bg-danger', high: 'bg-[#e0662
 const TEXT: Record<Severity, string> = { critical: 'text-danger', high: 'text-[#c24f12]', medium: 'text-[#9a6a1f]', low: 'text-[#6b6f76]' };
 
 /** What the AI is asked when the person wants a second opinion. It sees the real diagram (the server adds it), and the answer lands in the chat. */
-export const AI_REVIEW_QUESTION = 'Review this architecture like a senior engineer. List the most important risks for security, reliability, scalability and cost. Name the specific components involved and give a concrete fix for each, most serious first.';
+export const AI_REVIEW_QUESTION = 'Review this architecture like a senior engineer. List the most important risks for security, reliability, scalability and cost. If requirements are listed, say which are not met and why. Name the specific components involved and give a concrete fix for each, most serious first.';
 
 const FindingCard: React.FC<{ f: Finding; onDismiss: () => void }> = ({ f, onDismiss }) => {
   const [open, setOpen] = useState(f.severity === 'critical' || f.severity === 'high');

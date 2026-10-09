@@ -3,6 +3,8 @@ import { withTransaction } from '../../../infrastructure/database/pool.ts';
 import { AppError } from '../../../infrastructure/http/errors.ts';
 import { authorizeDiagram } from '../../workspaces/access.ts';
 import { getDiagramRow } from '../../diagrams/persistence/diagrams.ts';
+import { loadRequirements } from '../../requirements/requirements.ts';
+import { asksAboutRequirements, requirementsForPrompt } from '../domain/requirements.ts';
 import { conversationBelongsTo, recentTurns } from '../persistence/conversations.ts';
 import { ProviderError } from '../providers/types.ts';
 import { ADVICE_RESPONSE_JSON_SCHEMA, ADVICE_SYSTEM_INSTRUCTION, adviceOutputSchema, analyzeQuestion, buildAdvicePrompt, fallbackAnswer, resolveHighlights, tidyAdviceOutput } from './advice.ts';
@@ -30,6 +32,8 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
     if (!row) throw new AppError('DIAGRAM_NOT_FOUND', 'Diagram not found.');
     const doc = { graph: row.graph, presentation: row.presentation };
     const analysis = analyzeQuestion(doc, request.question);
+    const requirements = await loadRequirements(deps.pool, diagramId);
+    const requirementsText = requirementsForPrompt(doc, requirements);
 
     let answer: string | undefined;
     let source: AiAskResponse['source'] = 'ANALYZER';
@@ -37,7 +41,7 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
     const providers = await deps.ai.access.providersFor(actor.userId);
     if (providers.provider.available) {
       const history = request.conversationId ? await recentTurns(deps.pool, request.conversationId, HISTORY_TURNS) : [];
-      const prompt = buildAdvicePrompt(doc, analysis, history, request.question);
+      const prompt = buildAdvicePrompt(doc, analysis, history, request.question, requirementsText);
       if (prompt.ok) {
         try {
           // The daily allowance: when it is used up the question is still answered, by the computed (non-model) analysis.
@@ -64,7 +68,8 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
         }
       }
     }
-    answer ??= fallbackAnswer(doc, analysis);
+    // A question about the requirements themselves is answered from the computed checks when the model is off or fails.
+    answer ??= fallbackAnswer(doc, analysis, requirements, request.question);
 
     const affectedNodeIds = [...new Set([...analysis.affectedNodeIds, ...modelHighlights])];
     const stored = await withTransaction(deps.pool, async (tx) => {

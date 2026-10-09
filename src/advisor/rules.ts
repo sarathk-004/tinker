@@ -3,8 +3,10 @@
  * No model, no network. Every finding is computed from the actual graph, names the components involved, says why it matters and what to
  * do, and only appears when the evidence is there (a rule that does not apply stays silent). A connection A -> B means "A calls or sends to B".
  */
+import { CATEGORY_LABEL, type Requirement, type RequirementCheck, type RequirementFix } from '@tinker/shared';
+
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
-export type Category = 'Security' | 'Reliability' | 'Performance' | 'Scalability' | 'Maintainability' | 'Observability';
+export type Category = 'Security' | 'Reliability' | 'Performance' | 'Scalability' | 'Maintainability' | 'Observability' | 'Requirements';
 
 export interface ReviewNode {
   id: string;
@@ -24,7 +26,9 @@ export interface ReviewEdge {
 export type FixAction =
   | { type: 'insertBetween'; label: string; source: string; target: string; component: ComponentSpec }
   | { type: 'addAfter'; label: string; from: string; component: ComponentSpec; relationship: string }
-  | { type: 'add'; label: string; component: ComponentSpec };
+  | { type: 'add'; label: string; component: ComponentSpec }
+  /** A new component that existing ones call (callers) and/or that calls existing ones (callees). */
+  | { type: 'addWired'; label: string; component: ComponentSpec; callers: string[]; callees: string[]; relationship: string };
 
 export interface ComponentSpec {
   label: string;
@@ -471,3 +475,47 @@ export function readinessScore(findings: readonly Finding[], componentCount: num
 }
 
 export const SEVERITY_LABEL: Record<Severity, string> = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low' };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Requirements: the same judgement the Requirements tab and tinker use (shared `evaluateRequirements`), as review findings.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const PRIORITY_SEVERITY: Record<Requirement['priority'], Severity> = { MUST: 'high', SHOULD: 'medium', COULD: 'low' };
+const LOWER_KIND: Record<RequirementFix['component']['kind'], ComponentSpec['kind']> = { GATEWAY: 'gateway', CACHE: 'cache', QUEUE: 'queue', STORAGE: 'storage', SERVICE: 'service', DATABASE: 'database' };
+
+/** A requirement's suggested fix as something the person can apply with one click. */
+export function toFixAction(fix: RequirementFix): FixAction {
+  return {
+    type: 'addWired',
+    label: fix.label,
+    component: { label: fix.component.name, kind: LOWER_KIND[fix.component.kind], icon: fix.component.icon, technology: fix.component.technology },
+    callers: fix.callers,
+    callees: fix.callees,
+    relationship: fix.relationship,
+  };
+}
+
+/** One finding for each requirement the drawing does not support (not covered, or at risk), worded by what kind of requirement it is. */
+export function requirementFindings(requirements: readonly Requirement[], checks: readonly RequirementCheck[]): Finding[] {
+  const byId = new Map(checks.map((c) => [c.requirementId, c]));
+  const out: Finding[] = [];
+  for (const r of requirements) {
+    const c = byId.get(r.id);
+    if (!c || (c.status !== 'GAP' && c.status !== 'AT_RISK')) continue;
+    const first = c.fixes[0];
+    const target = r.target ? ` (${r.target})` : '';
+    const kindWord = r.kind === 'FUNCTIONAL' ? 'Functional requirement' : `${r.category ? CATEGORY_LABEL[r.category] : 'Non-functional'} requirement`;
+    out.push({
+      id: `req:${r.id}:${c.status}:${first?.component.name ?? ''}`,
+      rule: 'requirement',
+      severity: PRIORITY_SEVERITY[r.priority],
+      category: 'Requirements',
+      title: `${kindWord} ${c.status === 'GAP' ? 'not covered' : 'at risk'}: ${r.title}${target}`,
+      why: c.summary,
+      fix: first ? `${first.label}.` : 'Change the design, or link the components that deliver it.',
+      nodeIds: c.evidence,
+      ...(first ? { action: toFixAction(first) } : {}),
+    });
+  }
+  return out;
+}

@@ -1,6 +1,8 @@
 import type { NodeKind } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type AliasMap, type PlanStep } from '../domain/plan.ts';
+import type { Requirement } from '@tinker/shared';
+import { proposeRequirementFixes, reportRequirements } from '../domain/requirements.ts';
 import { WIRING_EXPLANATION, suggestWiring } from '../domain/wiring.ts';
 
 /**
@@ -215,7 +217,11 @@ const addMissing = (m: Missing): PlanStep => ({ type: 'ADD_NODE', name: m.name, 
 const askToAdd = (m: Missing, action: string) =>
   `${m.kind ? `There is no ${m.phrase.replace(/^a /, '')} in the diagram yet.` : `I couldn't find ${m.phrase} in the diagram.`} Should I ${m.kind ? `add one ("${m.name}")` : 'add it'} and ${action}?`;
 
-export function parseCommand(doc: DiagramDoc, input: string): ParseResult {
+export interface ParseContext {
+  requirements?: readonly Requirement[];
+}
+
+export function parseCommand(doc: DiagramDoc, input: string, context: ParseContext = {}): ParseResult {
   const original = input
     .trim()
     .replace(/\s+/g, ' ')
@@ -235,6 +241,18 @@ export function parseCommand(doc: DiagramDoc, input: string): ParseResult {
   const edgeAlias = (id: string) => aliases.edgeToAlias.get(id)!;
 
   let m: RegExpExecArray | null;
+
+  // --- requirements: "meet the requirements" proposes what is missing; "check the requirements" reports ---
+  if (/^(?:meet|satisfy|fulfil+|address|cover|fix|close|resolve)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?(?:(?:open|remaining|missing|unmet)\s+)?(?:requirements?|gaps?|nfrs?)(?:\s+gaps?)?$/i.test(text) || /^make\s+(?:it|this|the (?:design|diagram|architecture))\s+(?:meet|satisfy|fulfil+)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?requirements?$/i.test(text)) {
+    const requirements = context.requirements ?? [];
+    if (requirements.length === 0) return { kind: 'clarify', question: reportRequirements(doc, requirements), options: [] };
+    const fixes = proposeRequirementFixes(doc, requirements);
+    if (!fixes) return { kind: 'clarify', question: `${reportRequirements(doc, requirements)}\nThere is nothing I can add that would change that.`, options: [] };
+    return { kind: 'propose', question: fixes.question, steps: fixes.steps };
+  }
+  if (/^(?:check|review|audit|verify|show|list|report on|summari[sz]e|tell me about)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?(?:requirements?|nfrs?)(?:\s+status)?$/i.test(text) || /^(?:do|does)\s+(?:we|this|it|the design|the diagram)\s+(?:meet|satisfy)\s+(?:all\s+)?(?:the\s+|my\s+|our\s+)?requirements?$/i.test(text) || /^which\s+requirements?\s+(?:are|is)\s+(?:not\s+|un)met$/i.test(text)) {
+    return { kind: 'clarify', question: reportRequirements(doc, context.requirements ?? []), options: [] };
+  }
 
   // --- connect everything: "connect the components logically", "wire everything up", "link them together" ---
   if (asksToWireEverything(text)) return wireEverything(doc, aliases);

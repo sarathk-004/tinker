@@ -7,6 +7,7 @@ import { useDiagramStore } from '../diagram/store';
 import { useWorkspaceStore } from '../workspace/workspaceStore';
 import { useSpeechSettings, effectiveVoice, stopSpeaking, type ReplyVoice } from '../voice/speech';
 import { TinkerLogo } from '../components/TinkerLogo';
+import { useRequirementsStore } from '../requirements/store';
 import { Composer } from './Composer';
 import { MENU_ITEM, MENU_PANEL, MONO_LABEL, useDismiss } from './Popover';
 import { useUi } from './uiStore';
@@ -139,14 +140,24 @@ const TurnView: React.FC<{ turn: ConversationTurn }> = ({ turn }) => {
 
 const examples = ['Put Redis between Orders and PostgreSQL', 'Add an API Gateway', 'What happens if Orders goes down?'];
 
-const EmptyState: React.FC<{ canType: boolean }> = ({ canType }) => (
+const EmptyState: React.FC<{ canType: boolean }> = ({ canType }) => {
+  const hasRequirements = useRequirementsStore((s) => s.requirements.length > 0);
+  const nodeCount = useDiagramStore((s) => s.doc.graph.nodes.length);
+  const edgeCount = useDiagramStore((s) => s.doc.graph.edges.length);
+  // What is worth asking right now: requirements to check, or loose components to wire, before the generic examples.
+  const suggestions = [
+    ...(hasRequirements ? ['Check the requirements', 'Meet the requirements'] : []),
+    ...(nodeCount >= 2 && edgeCount === 0 ? ['Connect the components logically'] : []),
+    ...examples,
+  ].slice(0, 4);
+  return (
   <div className="h-full flex flex-col items-center justify-center text-center px-6">
     <span className="w-11 h-11 rounded-xl bg-soft border border-line flex items-center justify-center mb-3"><TinkerLogo size={24} /></span>
     <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-ink">tinker it</h2>
     <p className="mt-1.5 text-[13.5px] leading-relaxed text-body max-w-[17rem]">Describe a change in plain words, or ask a question about the diagram. Every change is saved as a version you can go back to.</p>
     {canType && (
       <div className="mt-4 flex flex-col gap-2 w-full max-w-[19rem]">
-        {examples.map((ex) => (
+        {suggestions.map((ex) => (
           <button key={ex} onClick={() => useConversationStore.getState().setDraft(ex)} className="px-3.5 py-2.5 rounded-xl border border-line bg-soft hover:border-line-strong text-left text-[13px] text-ink">
             {ex}
           </button>
@@ -154,7 +165,8 @@ const EmptyState: React.FC<{ canType: boolean }> = ({ canType }) => (
       </div>
     )}
   </div>
-);
+  );
+};
 
 const MoreMenu: React.FC = () => {
   const [open, setOpen] = React.useState(false);

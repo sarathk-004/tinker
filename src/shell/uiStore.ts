@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 export type Tool = 'pan' | 'select' | 'text';
-export type RightTab = 'chat' | 'components';
+export type RightTab = 'chat' | 'components' | 'requirements';
 /** The page: all workspaces (landing), one workspace's projects, one project's diagrams, or the editor of the open diagram. */
 export type View = 'dashboard' | 'workspace' | 'project' | 'editor';
 

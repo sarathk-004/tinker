@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_PLAN_STEPS, planStepSchema } from '../domain/plan.ts';
+import { MAX_PROPOSED_STEPS, planStepSchema } from '../domain/plan.ts';
 
 /** The buttons offered with a proposal. Typing either word works the same: they are ordinary replies. */
 export const YES_OPTION = 'Yes, add it';
@@ -37,7 +37,7 @@ export const storedProposalSchema = z.object({
     source: z.enum(['PARSER', 'AI']),
     /** The diagram version the plan was made against: aliases (n1, n2...) mean the same components only at that version. */
     diagramVersion: z.number().int().min(1),
-    steps: z.array(planStepSchema).min(1).max(MAX_PLAN_STEPS),
+    steps: z.array(planStepSchema).min(1).max(MAX_PROPOSED_STEPS),
   }),
 });
 export type StoredProposal = z.infer<typeof storedProposalSchema>['proposal'];
