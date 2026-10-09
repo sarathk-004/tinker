@@ -53,3 +53,25 @@ describe('the AI uses the advisor findings', () => {
     expect(reconcileWithAdvisor('There are no problems.', [])).toBe('There are no problems.');
   });
 });
+
+describe('advisor findings can be applied without a model', () => {
+  it('every finding with a one-click fix carries a request the command parser understands', async () => {
+    const { parseCommand } = await import('../../src/modules/ai/application/parser.ts');
+    const d = doc();
+    const withActions = findingsFor(d, []).filter((f) => f.action && f.action.type !== 'disconnect');
+    expect(withActions.length).toBeGreaterThan(0);
+    for (const f of withActions) {
+      expect(f.prompt, f.rule).toBeTruthy();
+      const r = parseCommand(d, f.prompt!);
+      expect(['steps', 'propose'], `${f.rule}: "${f.prompt}" -> ${r.kind}`).toContain(r.kind);
+    }
+  });
+
+  it('"nothing checks who is calling" becomes a proposal to add sign-in and connect the gateway', async () => {
+    const { parseCommand } = await import('../../src/modules/ai/application/parser.ts');
+    const d = doc();
+    const f = findingsFor(d, []).find((x) => x.rule === 'no-authentication')!;
+    const r = parseCommand(d, f.prompt!);
+    expect(r.kind).toBe('propose');
+  });
+});

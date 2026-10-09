@@ -587,5 +587,25 @@ export function reviewDiagram(graph: ReviewGraph, requirements: readonly Require
     links.map((e) => ({ id: e.id, source: e.source, target: e.target })),
     requirements,
   );
-  return [...connectionFindings(nodes, links), ...requirementFindings(requirements, checks), ...reviewArchitecture(nodes, links)];
+  const name = new Map(nodes.map((n) => [n.id, n.name]));
+  return [...connectionFindings(nodes, links), ...requirementFindings(requirements, checks), ...reviewArchitecture(nodes, links)].map((f) => (f.prompt || !f.action ? f : { ...f, prompt: promptForAction(f.action, name) }));
+}
+
+/** The request that does what a finding's one-click fix does, in words the command parser understands (so it works without a model). */
+function promptForAction(action: FixAction, name: Map<string, string>): string | undefined {
+  const n = (id: string) => name.get(id) ?? 'a component';
+  switch (action.type) {
+    case 'addAfter':
+      return `Connect ${n(action.from)} to ${action.component.label}`;
+    case 'insertBetween':
+      return `Put ${action.component.label} between ${n(action.source)} and ${n(action.target)}`;
+    case 'add':
+      return `Add ${action.component.label}`;
+    case 'addWired': {
+      const caller = action.callers[0];
+      return caller ? `Connect ${n(caller)} to ${action.component.label}` : `Add ${action.component.label}`;
+    }
+    case 'disconnect':
+      return undefined;
+  }
 }

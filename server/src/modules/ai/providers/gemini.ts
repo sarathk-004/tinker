@@ -105,6 +105,8 @@ export function createGeminiProvider(options: GeminiOptions): InterpretationProv
         const body = await response.text().catch(() => '');
         // Provider error text can echo request content: keep only a short status-level hint for logs.
         const hint = `HTTP ${response.status}${/"status"\s*:\s*"([A-Z_]+)"/.exec(body)?.[1] ? ` ${/"status"\s*:\s*"([A-Z_]+)"/.exec(body)![1]}` : ''}`;
+        // Google answers a bad key with HTTP 400, not 401: say so instead of calling it a rejected request.
+        if (response.status === 400 && /API key not valid|API_KEY_INVALID/i.test(body)) throw new ProviderError('auth', 'The AI provider rejected our credentials or model.', 'HTTP 400 API_KEY_INVALID');
         if (response.status === 429) throw new ProviderError('rate_limited', 'The AI provider is rate limiting requests.', hint);
         if (response.status >= 500) throw new ProviderError('unavailable', 'The AI provider is temporarily unavailable.', hint);
         if (response.status === 401 || response.status === 403 || response.status === 404) throw new ProviderError('auth', 'The AI provider rejected our credentials or model.', hint);
