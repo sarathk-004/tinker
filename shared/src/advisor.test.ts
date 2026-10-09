@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readinessScore, reviewArchitecture, type ReviewEdge, type ReviewNode } from './rules';
+import { readinessScore, reviewArchitecture, type ReviewEdge, type ReviewNode } from './advisor.ts';
 
 type Spec = Record<string, string | [kind: string, technology: string]>;
 

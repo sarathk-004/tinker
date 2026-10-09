@@ -23,6 +23,7 @@ STEPS (at most ${MAX_PLAN_STEPS}), field by field
 - CONNECT: source, target, optional relationship (a short protocol or label such as HTTP).
 - DISCONNECT: edge (preferred), or source and target.
 - INSERT_BETWEEN: source, target, name (the new component, REQUIRED), optional kind, technology, edge (when there are several connections between source and target).
+- The review also lists what the advisor panel shows. Never make a change that creates a problem the advisor would then flag, and prefer changes that resolve what it flags.
 - <review> (when given) lists wrong connections and unconnected components found by a program; use it, and the aliases in it, when asked to fix, adjust or clean up.
 - When <requirements> are given, they are what the design must satisfy: prefer steps that satisfy open ones, and never remove a component a requirement depends on unless asked.
 - Never ask where something should go when the rules below tell you: connect it the usual way and say so. Ask only when nothing fits.

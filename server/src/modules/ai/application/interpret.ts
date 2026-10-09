@@ -1,5 +1,6 @@
 import type { Requirement } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
+import { findingsFor, findingsForPrompt } from '../domain/advisor-facts.ts';
 import { chooseTier } from './router.ts';
 import { reviewForPrompt } from '../domain/connection-fixes.ts';
 import { requirementsForPrompt } from '../domain/requirements.ts';
@@ -61,7 +62,7 @@ export async function interpretRequest(input: InterpretInput): Promise<Interpret
   const provider = input.resolveProvider ? await input.resolveProvider() : input.provider;
   if (!provider || !provider.available) throw new ProviderError('disabled', 'AI commands are not available for this account right now.');
 
-  const prompt = buildPrompt(input.doc, input.history, input.text, requirementsForPrompt(input.doc, input.requirements ?? []), reviewForPrompt(input.doc));
+  const prompt = buildPrompt(input.doc, input.history, input.text, requirementsForPrompt(input.doc, input.requirements ?? []), `${reviewForPrompt(input.doc)}\n${findingsForPrompt(findingsFor(input.doc, input.requirements ?? []))}`.trim());
   if (!prompt.ok) {
     return { kind: 'clarify', source: 'AI', question: 'This diagram is too large for AI commands. Try a precise command such as "connect Orders to Billing" instead.', options: [] };
   }

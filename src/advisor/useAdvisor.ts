@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDiagramStore } from '../diagram/store';
 import type { NewNodeSpec } from '../diagram/adapters';
-import { useRequirementChecks, useRequirementsStore } from '../requirements/store';
-import { connectionFindings, readinessScore, requirementFindings, reviewArchitecture, type ComponentSpec, type Finding, type FixAction } from './rules';
+import { useRequirementsStore } from '../requirements/store';
+import { readinessScore, reviewDiagram, type ComponentSpec, type Finding, type FixAction } from './rules';
 
 const storageKey = (diagramId: string) => `tinker_advisor_dismissed:${diagramId}`;
 
@@ -64,19 +64,7 @@ export function useAdvisor(): Advisor {
   useEffect(() => setDismissedIds(loadDismissed(diagramId)), [diagramId]);
 
   const requirements = useRequirementsStore((s) => s.requirements);
-  const checks = useRequirementChecks();
-  const all = useMemo(() => {
-    const nodes = graphNodes.map((n) => ({
-      id: n.id,
-      name: n.name,
-      kind: n.kind,
-      technology: n.technology,
-      icon: typeof n.metadata['icon'] === 'string' ? (n.metadata['icon'] as string) : undefined,
-      group: typeof n.metadata['group'] === 'string' ? (n.metadata['group'] as string) : undefined,
-    }));
-    const links = graphEdges.map((e) => ({ id: e.id, source: e.sourceNodeId, target: e.targetNodeId, relationship: e.relationship }));
-    return [...connectionFindings(nodes, links), ...requirementFindings(requirements, checks), ...reviewArchitecture(nodes, links)];
-  }, [graphNodes, graphEdges, requirements, checks]);
+  const all = useMemo(() => reviewDiagram({ nodes: graphNodes, edges: graphEdges }, requirements), [graphNodes, graphEdges, requirements]);
 
   const persist = useCallback(
     (next: Set<string>) => {

@@ -6,6 +6,7 @@ import { getDiagramRow } from '../../diagrams/persistence/diagrams.ts';
 import { loadRequirements } from '../../requirements/requirements.ts';
 import { requirementsForPrompt } from '../domain/requirements.ts';
 import { answerAboutConnections } from '../domain/system-model.ts';
+import { answerFromAdvisor, findingsFor, findingsForPrompt, reconcileWithAdvisor } from '../domain/advisor-facts.ts';
 import { conversationBelongsTo, recentTurns } from '../persistence/conversations.ts';
 import { ProviderError } from '../providers/types.ts';
 import { ADVICE_RESPONSE_JSON_SCHEMA, ADVICE_SYSTEM_INSTRUCTION, adviceOutputSchema, analyzeQuestion, buildAdvicePrompt, fallbackAnswer, resolveHighlights, tidyAdviceOutput } from './advice.ts';
@@ -37,6 +38,7 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
     const requirements = await loadRequirements(deps.pool, diagramId);
     const requirementsText = requirementsForPrompt(doc, requirements);
 
+    const findings = findingsFor(doc, requirements);
     let answer: string | undefined;
     let source: AiAskResponse['source'] = 'ANALYZER';
     let modelHighlights: string[] = [];
@@ -46,10 +48,15 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
       answer = connections.text;
       analysis.affectedNodeIds = [...new Set([...analysis.affectedNodeIds, ...connections.nodeIds])];
     }
+    const fromAdvisor = connections ? null : answerFromAdvisor(findings, request.question);
+    if (fromAdvisor) {
+      answer = fromAdvisor.text;
+      analysis.affectedNodeIds = [...new Set([...analysis.affectedNodeIds, ...fromAdvisor.nodeIds])];
+    }
     const providers = await deps.ai.access.providersFor(actor.userId);
-    if (!connections && providers.provider.available) {
+    if (!connections && !fromAdvisor && providers.provider.available) {
       const history = request.conversationId ? await recentTurns(deps.pool, request.conversationId, HISTORY_TURNS) : [];
-      const prompt = buildAdvicePrompt(doc, analysis, history, request.question, requirementsText);
+      const prompt = buildAdvicePrompt(doc, analysis, history, request.question, requirementsText, findingsForPrompt(findings));
       if (prompt.ok) {
         try {
           // The daily allowance: when it is used up the question is still answered, by the computed (non-model) analysis.
@@ -65,7 +72,7 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
               return parsed.data;
             },
           });
-          answer = out.answer;
+          answer = reconcileWithAdvisor(out.answer, findings);
           source = 'AI';
           modelHighlights = resolveHighlights(doc, out.highlight);
         } catch (error) {

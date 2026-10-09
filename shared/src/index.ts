@@ -12,3 +12,4 @@ export * from './history.ts';
 export * from './ai-key.ts';
 export * from './requirements.ts';
 export * from './architecture.ts';
+export * from './advisor.ts';
