@@ -5,6 +5,7 @@ import { ProviderError } from '../../src/modules/ai/providers/types.ts';
 import { aiCmd, cmd, createDiagramFor, startHarness, type Harness } from '../support/harness.ts';
 import { applyCommand } from '../../src/modules/diagrams/domain/index.ts';
 import { executePlan, buildAliases } from '../../src/modules/ai/domain/plan.ts';
+import { judgeConnection } from '@tinker/shared';
 import { roleOf, suggestWiring } from '../../src/modules/ai/domain/wiring.ts';
 import { parseCommand } from '../../src/modules/ai/application/parser.ts';
 import { mkDoc } from './helpers.ts';
@@ -34,7 +35,7 @@ const SHOP = () =>
 describe('what part each component plays', () => {
   it('reads kinds and names', () => {
     const roles = Object.fromEntries(SHOP().graph.nodes.map((n) => [n.name, roleOf(n)]));
-    expect(roles).toMatchObject({ 'Web App': 'client', 'CloudFront CDN': 'edge', 'API Gateway': 'entry', 'Orders Service': 'service', 'Orders DB': 'database', Redis: 'cache', 'Order Events': 'queue', 'Email Worker': 'worker', Assets: 'storage', Stripe: 'external', CloudWatch: 'monitor' });
+    expect(roles).toMatchObject({ 'Web App': 'client', 'CloudFront CDN': 'cdn', 'API Gateway': 'apigateway', 'Orders Service': 'service', 'Orders DB': 'sql', Redis: 'cache', 'Order Events': 'queue', 'Email Worker': 'worker', Assets: 'objectstore', Stripe: 'external', CloudWatch: 'monitor' });
   });
 });
 
@@ -111,7 +112,7 @@ describe('asking for it in words', () => {
     if (r.kind === 'steps') {
       expect(r.steps.length).toBeGreaterThan(8); // more than a model plan may hold: this one is deterministic
       expect(r.steps.every((s) => s.type === 'CONNECT' && s.relationship), text).toBe(true);
-      expect(r.note).toContain('usual layout');
+      expect(r.note).toContain('request really travels');
     }
   });
 
@@ -134,6 +135,39 @@ describe('asking for it in words', () => {
     const done = mkDoc([['Web App', 'CLIENT'], ['API Gateway', 'GATEWAY']], [['Web App', 'API Gateway']]);
     const r = parseCommand(done, 'connect everything');
     expect(r).toMatchObject({ kind: 'clarify' });
+  });
+});
+
+describe('the diagram from the screenshot: no connection a reviewer would call wrong', () => {
+  const SCREEN = () =>
+    mkDoc([
+      ['Web Client', 'CLIENT'],
+      ['CloudFront CDN', 'GATEWAY', 'Amazon CloudFront'],
+      ['AWS Cognito', 'SERVICE', 'AWS Cognito (Auth)'],
+      ['Route 53 DNS', 'GATEWAY', 'Amazon Route 53'],
+      ['Network Load Balancer', 'GATEWAY', 'Elastic Load Balancing'],
+      ['Redis', 'CACHE'],
+      ['Amazon RDS', 'DATABASE', 'Amazon RDS (PostgreSQL)'],
+      ['Payment Service', 'SERVICE', 'Payments'],
+    ]);
+  it('the request path runs client, DNS, CDN, load balancer, service, and never skips a layer', () => {
+    const got = pairs(SCREEN());
+    expect(got).toEqual(expect.arrayContaining(['Web Client > Route 53 DNS', 'Route 53 DNS > CloudFront CDN', 'CloudFront CDN > Network Load Balancer', 'Network Load Balancer > Payment Service']));
+    expect(got).toEqual(expect.arrayContaining(['Payment Service > Redis', 'Payment Service > Amazon RDS']));
+  });
+  it('proposes none of the wrong ones: DNS or the CDN to the service, the load balancer to the cache', () => {
+    const got = pairs(SCREEN());
+    for (const bad of ['Route 53 DNS > Payment Service', 'CloudFront CDN > Payment Service', 'Network Load Balancer > Redis', 'Network Load Balancer > Amazon RDS', 'Web Client > Amazon RDS', 'Redis > Payment Service']) {
+      expect(got, bad).not.toContain(bad);
+    }
+  });
+  it('every connection it proposes is one the architecture model calls normal', () => {
+    for (const doc of [SCREEN(), SHOP()]) {
+      const byId = new Map(doc.graph.nodes.map((nd) => [nd.id, nd]));
+      for (const e of suggestWiring(doc).edges) {
+        expect(judgeConnection(roleOf(byId.get(e.source)!), roleOf(byId.get(e.target)!)).level, `${byId.get(e.source)!.name} -> ${byId.get(e.target)!.name}`).toBe('ok');
+      }
+    }
   });
 });
 
@@ -164,9 +198,24 @@ describe('through the API: components added by hand, no connections, then "conne
     const touched = new Set(edges.flatMap((e) => [e.sourceNodeId, e.targetNodeId]));
     expect(nodes.every((n) => touched.has(n.id))).toBe(true); // nothing left floating
     expect(edges.every((e) => !!e.relationship)).toBe(true); // each arrow says what it is
-    expect(JSON.stringify(res.body.messages.at(-1))).toContain('usual layout');
+    expect(JSON.stringify(res.body.messages.at(-1))).toContain('request really travels');
 
     const again = await aiCmd(h, u, id, res.body.diagram.version, 'connect everything');
     expect(again.body).toMatchObject({ status: 'CLARIFICATION' }); // already done: it says so instead of doing it twice
+  });
+
+  it('an explicit request for an unusual connection is done, with the reason said out loud', async () => {
+    const u = await h.newUser('unusual');
+    const { diagram } = await createDiagramFor(h, u, 'Unusual');
+    const id = diagram.diagramId;
+    let version = 1;
+    for (const [name, kind, technology] of [['Route 53 DNS', 'GATEWAY', 'Amazon Route 53'], ['Payment Service', 'SERVICE', 'Payments']] as const) {
+      version = (await cmd(id, u, h, version, { type: 'ADD_NODE', node: { name, kind, technology } })).body.version;
+    }
+    const res = await aiCmd(h, u, id, version, 'connect Route 53 DNS to Payment Service');
+    expect(res.body.status).toBe('APPLIED');
+    const said = JSON.stringify(res.body.messages.at(-1));
+    expect(said).toContain('Heads-up');
+    expect(said).toContain('does not forward requests');
   });
 });

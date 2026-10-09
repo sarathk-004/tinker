@@ -6,7 +6,7 @@ import { buildAliases, type PlanStep } from './plan.ts';
  * Tinker and requirements. The judging is the shared `evaluateRequirements` (the same function the advisor and the review use), so tinker
  * never disagrees with the panel. Here it is turned into: a prompt section for the model, a plain-words report, and a proposal to add what is missing.
  */
-export const evalNodes = (doc: DiagramDoc) => doc.graph.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, technology: n.technology ?? null }));
+export const evalNodes = (doc: DiagramDoc) => doc.graph.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, technology: n.technology ?? null, icon: typeof n.metadata['icon'] === 'string' ? (n.metadata['icon'] as string) : null }));
 export const evalEdges = (doc: DiagramDoc) => doc.graph.edges.map((e) => ({ id: e.id, source: e.sourceNodeId, target: e.targetNodeId }));
 
 export function checkRequirements(doc: DiagramDoc, requirements: readonly Requirement[]): RequirementCheck[] {

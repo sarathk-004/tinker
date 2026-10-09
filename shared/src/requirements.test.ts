@@ -69,7 +69,7 @@ describe('non-functional requirements are judged by category', () => {
     expect(c.status).toBe('AT_RISK');
     expect(c.fixes.map((f) => f.component.name)).toEqual(expect.arrayContaining(['Authentication', 'Web Firewall']));
     const direct = check([node(1, 'Web App', 'CLIENT'), node(4, 'Orders DB', 'DATABASE')], [edge(1, 4)], nfr('SECURITY'));
-    expect(direct.summary).toContain('straight to a database');
+    expect(direct.summary).toContain('straight to a data store');
   });
 
   it('observability, durability, compliance, scalability and the rest each have an honest answer', () => {
@@ -86,6 +86,46 @@ describe('non-functional requirements are judged by category', () => {
 
   it('an empty drawing is unchecked, never failed', () => {
     expect(check([], [], nfr('AVAILABILITY')).status).toBe('UNCHECKED');
+  });
+});
+
+describe('fixes only connect what may legitimately connect (the CloudFront / Route 53 mistake)', () => {
+  const FRONT = [
+    node(1, 'Web Client', 'CLIENT'),
+    { ...node(2, 'CloudFront CDN', 'GATEWAY', 'Amazon CloudFront'), icon: 'cloudfront' },
+    { ...node(3, 'Route 53 DNS', 'GATEWAY', 'Amazon Route 53'), icon: 'route53' },
+    { ...node(4, 'Network Load Balancer', 'GATEWAY', 'Elastic Load Balancing'), icon: 'elb' },
+    node(5, 'Redis', 'CACHE'),
+    node(6, 'Amazon RDS', 'DATABASE', 'Amazon RDS (PostgreSQL)'),
+  ];
+  const FRONT_EDGES = [edge(1, 2), edge(2, 3), edge(3, 4), edge(4, 5), edge(5, 6)];
+
+  it('a payment service is called by the load balancer, never by the CDN or DNS', () => {
+    const c = check(FRONT, FRONT_EDGES, req({ kind: 'FUNCTIONAL', title: 'Customers can pay by card' }));
+    expect(c.fixes[0]!.component.name).toBe('Payment Service');
+    expect(c.fixes[0]!.callers).toEqual([id(4)]);
+    expect(c.fixes[0]!.callers).not.toContain(id(2));
+    expect(c.fixes[0]!.callers).not.toContain(id(3));
+  });
+
+  it('with no load balancer or gateway at all, a payment service gets no front-door caller (and CDN or DNS are never offered)', () => {
+    const nodes = [node(1, 'Web Client', 'CLIENT'), { ...node(2, 'CloudFront CDN', 'GATEWAY'), icon: 'cloudfront' }, { ...node(3, 'Route 53 DNS', 'GATEWAY'), icon: 'route53' }];
+    const c = check(nodes, [edge(1, 2), edge(2, 3)], req({ kind: 'FUNCTIONAL', title: 'Take payments' }));
+    expect(c.fixes[0]!.callers).toEqual([]);
+  });
+
+  it('a load balancer is added behind the front of the system, in front of the services', () => {
+    const nodes = [node(1, 'Web Client', 'CLIENT'), { ...node(2, 'CloudFront CDN', 'GATEWAY'), icon: 'cloudfront' }, node(3, 'Orders Service')];
+    const c = check(nodes, [edge(1, 2)], req({ kind: 'NON_FUNCTIONAL', category: 'AVAILABILITY', title: 'Stays up' }));
+    const lb = c.fixes.find((x) => x.component.name === 'Load Balancer')!;
+    expect(lb.callers).toEqual([id(2)]); // the CDN may call a load balancer (an origin)
+    expect(lb.callees).toEqual([id(3)]);
+  });
+
+  it('a load balancer or CDN in the diagram counts as the front door only if it really is one', () => {
+    const nodes = [node(1, 'Web Client', 'CLIENT'), { ...node(2, 'CloudFront CDN', 'GATEWAY'), icon: 'cloudfront' }, node(3, 'Orders Service')];
+    const c = check(nodes, [edge(1, 2), edge(2, 3)], req({ kind: 'NON_FUNCTIONAL', category: 'AVAILABILITY', title: 'Stays up' }));
+    expect(c.status).toBe('AT_RISK'); // a CDN is not a load balancer
   });
 });
 

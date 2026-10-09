@@ -9,6 +9,7 @@ import { authorizeDiagram } from '../../workspaces/access.ts';
 import { failure, versionConflict, type Actor, type ServiceDeps } from '../../diagrams/application/diagram-service.ts';
 import { loadRequirements } from '../../requirements/requirements.ts';
 import { getDiagramRow, insertPlanExecution, insertRevision, lockDiagramRow, updateDocument } from '../../diagrams/persistence/diagrams.ts';
+import { unusualConnections } from '../domain/connection-notes.ts';
 import { buildAliases, executePlan, type PlanStep } from '../domain/plan.ts';
 import { appendMessages, conversationBelongsTo, createConversation, getConversation, latestAssistantMessage, latestConversation, listConversations, recentTurns } from '../persistence/conversations.ts';
 import { ProviderError } from '../providers/types.ts';
@@ -219,6 +220,7 @@ export async function executeAiCommand(deps: AiDeps, actor: Actor, diagramId: st
         return failure(actor.requestId, 'DOMAIN_VALIDATION_FAILED', message, planned.kind === 'REFUSED' ? { reason: planned.error.reason, stepIndex: planned.stepIndex } : {});
       }
 
+      const warn = unusualConnections(doc, planned.doc);
       const updated = await updateDocument(tx, { id: diagramId, expectedVersion: request.expectedVersion, graph: planned.doc.graph, presentation: planned.doc.presentation });
       if (!updated) throw new Error('conditional update affected no rows while holding the row lock');
       await deps.hooks?.fault?.('after-diagram-update');
@@ -231,7 +233,7 @@ export async function executeAiCommand(deps: AiDeps, actor: Actor, diagramId: st
         diagramId,
         userId: actor.userId,
         userText: text,
-        assistantText: `${planned.summaries.map((s) => s.summary).join('. ')}.${note ? ` ${note}` : ''}`,
+        assistantText: `${planned.summaries.map((s) => s.summary).join('. ')}.${note ? ` ${note}` : ''}${warn.length > 0 ? ` Heads-up: ${warn.join(' ')}` : ''}`,
         metadata: { source, status: 'APPLIED', commandExecutionId: executionId, diagramVersion: updated.version },
       });
       const body: AiAppliedResponse = {

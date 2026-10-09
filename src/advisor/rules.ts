@@ -3,10 +3,10 @@
  * No model, no network. Every finding is computed from the actual graph, names the components involved, says why it matters and what to
  * do, and only appears when the evidence is there (a rule that does not apply stays silent). A connection A -> B means "A calls or sends to B".
  */
-import { CATEGORY_LABEL, type Requirement, type RequirementCheck, type RequirementFix } from '@tinker/shared';
+import { CATEGORY_LABEL, archTypeOf, judgeConnection, type Requirement, type RequirementCheck, type RequirementFix } from '@tinker/shared';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
-export type Category = 'Security' | 'Reliability' | 'Performance' | 'Scalability' | 'Maintainability' | 'Observability' | 'Requirements';
+export type Category = 'Security' | 'Reliability' | 'Performance' | 'Scalability' | 'Maintainability' | 'Observability' | 'Requirements' | 'Connections';
 
 export interface ReviewNode {
   id: string;
@@ -14,6 +14,8 @@ export interface ReviewNode {
   kind: string; // CLIENT, GATEWAY, SERVICE, DATABASE, CACHE, QUEUE, STORAGE, EXTERNAL, GENERIC
   technology?: string | undefined;
   group?: string | undefined;
+  /** The catalog icon key, when the component has one. */
+  icon?: string | undefined;
 }
 export interface ReviewEdge {
   id: string;
@@ -27,6 +29,7 @@ export type FixAction =
   | { type: 'insertBetween'; label: string; source: string; target: string; component: ComponentSpec }
   | { type: 'addAfter'; label: string; from: string; component: ComponentSpec; relationship: string }
   | { type: 'add'; label: string; component: ComponentSpec }
+  | { type: 'disconnect'; label: string; edgeId: string }
   /** A new component that existing ones call (callers) and/or that calls existing ones (callees). */
   | { type: 'addWired'; label: string; component: ComponentSpec; callers: string[]; callees: string[]; relationship: string };
 
@@ -515,6 +518,36 @@ export function requirementFindings(requirements: readonly Requirement[], checks
       fix: first ? `${first.label}.` : 'Change the design, or link the components that deliver it.',
       nodeIds: c.evidence,
       ...(first ? { action: toFixAction(first) } : {}),
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Connections that should not be there: judged by the architecture model (`shared/src/architecture.ts`).
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** One finding for each existing connection the architecture model calls wrong or unusual, with the reason and a way to remove it. */
+export function connectionFindings(nodes: readonly ReviewNode[], edges: readonly ReviewEdge[]): Finding[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const type = (n: ReviewNode) => archTypeOf({ name: n.name, kind: n.kind, technology: n.technology, icon: n.icon });
+  const out: Finding[] = [];
+  for (const e of edges) {
+    const a = byId.get(e.source);
+    const b = byId.get(e.target);
+    if (!a || !b || a.id === b.id) continue;
+    const j = judgeConnection(type(a), type(b));
+    if (j.level === 'ok') continue;
+    out.push({
+      id: `conn:${e.id}:${j.level}`,
+      rule: 'connection',
+      severity: j.level === 'wrong' ? 'high' : 'low',
+      category: 'Connections',
+      title: `${j.level === 'wrong' ? 'Wrong connection' : 'Unusual connection'}: ${a.name} → ${b.name}`,
+      why: j.reason ?? 'This is not how these components normally connect.',
+      fix: j.instead ?? (j.reversed ? 'Usually the arrow goes the other way.' : 'Check that this is what you mean.'),
+      nodeIds: [a.id, b.id],
+      action: { type: 'disconnect', label: `Remove ${a.name} → ${b.name}`, edgeId: e.id },
     });
   }
   return out;

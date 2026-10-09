@@ -55,7 +55,7 @@ const FindingCard: React.FC<{ f: Finding; onDismiss: () => void }> = ({ f, onDis
             className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-line bg-soft hover:bg-primary hover:border-primary hover:text-white text-[12px] font-medium text-ink transition-colors disabled:opacity-60 min-w-0"
           >
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" /> : <PlusCircle className="w-3.5 h-3.5 flex-shrink-0" />}
-            <span className="truncate">Apply fix</span>
+            <span className="truncate">{f.action.type === 'disconnect' ? 'Remove connection' : 'Apply fix'}</span>
           </button>
         )}
       </div>

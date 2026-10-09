@@ -88,7 +88,7 @@ export function useRequirementChecks(): RequirementCheck[] {
   return useMemo(
     () =>
       evaluateRequirements(
-        nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, technology: n.technology ?? null })),
+        nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, technology: n.technology ?? null, icon: typeof n.metadata['icon'] === 'string' ? (n.metadata['icon'] as string) : null })),
         edges.map((e) => ({ id: e.id, source: e.sourceNodeId, target: e.targetNodeId })),
         requirements,
       ),

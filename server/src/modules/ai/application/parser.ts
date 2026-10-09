@@ -408,5 +408,6 @@ function wireEverything(doc: DiagramDoc, aliases: AliasMap): ParseResult {
   const notes = [WIRING_EXPLANATION];
   if (result.guessed.length > 0) notes.push(`Where names did not say, I paired ${result.guessed.slice(0, 3).join('; ')}. Check those.`);
   if (result.unplaced.length > 0) notes.push(`Not connected: ${result.unplaced.slice(0, 4).join(', ')}.`);
+  notes.push(...result.notes);
   return { kind: 'steps', steps, note: notes.join(' ') };
 }

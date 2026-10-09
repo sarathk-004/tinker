@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateRequirements, type Requirement } from '../contracts';
-import { readinessScore, requirementFindings, toFixAction } from './rules';
+import { connectionFindings, readinessScore, requirementFindings, toFixAction } from './rules';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const nodes = [
@@ -59,5 +59,36 @@ describe('requirements in the review', () => {
   it('a fix becomes the same one-click action wherever it comes from', () => {
     const [check] = evaluateRequirements(nodes, edges, [req(7, {})]);
     expect(toFixAction(check!.fixes[0]!)).toMatchObject({ type: 'addWired', relationship: 'sends metrics and logs' });
+  });
+});
+
+describe('connections that should not be there', () => {
+  const ns = [
+    { id: id(1), name: 'Web Client', kind: 'CLIENT' },
+    { id: id(2), name: 'CloudFront CDN', kind: 'GATEWAY', technology: 'Amazon CloudFront', icon: 'cloudfront' },
+    { id: id(3), name: 'Route 53 DNS', kind: 'GATEWAY', technology: 'Amazon Route 53', icon: 'route53' },
+    { id: id(4), name: 'Network Load Balancer', kind: 'GATEWAY', technology: 'Elastic Load Balancing', icon: 'elb' },
+    { id: id(5), name: 'Payment Service', kind: 'SERVICE', technology: 'Payments' },
+    { id: id(6), name: 'Redis', kind: 'CACHE' },
+  ];
+  const es = [
+    { id: id(21), source: id(1), target: id(2) }, // fine
+    { id: id(22), source: id(3), target: id(5) }, // DNS -> service: wrong
+    { id: id(23), source: id(2), target: id(5) }, // CDN -> service: unusual
+    { id: id(24), source: id(4), target: id(6) }, // load balancer -> cache: wrong
+    { id: id(25), source: id(4), target: id(5) }, // fine
+  ];
+  it('flags the wrong and the unusual ones, with the reason and a way to remove each', () => {
+    const f = connectionFindings(ns, es);
+    expect(f.map((x) => [x.title, x.severity])).toEqual([
+      ['Wrong connection: Route 53 DNS → Payment Service', 'high'],
+      ['Unusual connection: CloudFront CDN → Payment Service', 'low'],
+      ['Wrong connection: Network Load Balancer → Redis', 'high'],
+    ]);
+    expect(f[0]!.why).toContain('does not forward requests');
+    expect(f[0]!.action).toEqual({ type: 'disconnect', label: 'Remove Route 53 DNS → Payment Service', edgeId: id(22) });
+  });
+  it('says nothing about a sound diagram', () => {
+    expect(connectionFindings(ns, [es[0]!, es[4]!])).toEqual([]);
   });
 });
