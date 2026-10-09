@@ -4,7 +4,7 @@ import { AppError } from '../../../infrastructure/http/errors.ts';
 import { authorizeDiagram } from '../../workspaces/access.ts';
 import { getDiagramRow } from '../../diagrams/persistence/diagrams.ts';
 import { loadRequirements } from '../../requirements/requirements.ts';
-import { asksAboutRequirements, requirementsForPrompt } from '../domain/requirements.ts';
+import { requirementsForPrompt } from '../domain/requirements.ts';
 import { conversationBelongsTo, recentTurns } from '../persistence/conversations.ts';
 import { ProviderError } from '../providers/types.ts';
 import { ADVICE_RESPONSE_JSON_SCHEMA, ADVICE_SYSTEM_INSTRUCTION, adviceOutputSchema, analyzeQuestion, buildAdvicePrompt, fallbackAnswer, resolveHighlights, tidyAdviceOutput } from './advice.ts';
