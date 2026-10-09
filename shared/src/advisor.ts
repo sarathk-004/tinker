@@ -32,7 +32,7 @@ export type FixAction =
   | { type: 'add'; label: string; component: ComponentSpec }
   | { type: 'disconnect'; label: string; edgeId: string }
   /** A new component that existing ones call (callers) and/or that calls existing ones (callees). */
-  | { type: 'addWired'; label: string; component: ComponentSpec; callers: string[]; callees: string[]; relationship: string };
+  | { type: 'addWired'; label: string; component: ComponentSpec; callers: string[]; callees: string[]; relationship: string; companion?: ComponentSpec };
 
 export interface ComponentSpec {
   label: string;
@@ -315,7 +315,8 @@ export function reviewArchitecture(nodes: readonly ReviewNode[], edges: readonly
   }
 
   // 8. One data store that many things depend on, with no standby.
-  for (const db of databases) {
+  // Only stores that hold the data need a standby; a search index or warehouse is derived data that can be rebuilt.
+  for (const db of databases.filter((d) => ['sql', 'nosql'].includes(archTypeOf({ name: d.name, kind: d.kind, technology: d.technology, icon: d.icon })))) {
     const dependents = (ix.inn.get(db.id) ?? []).filter((id) => kindOf(id) !== 'DATABASE');
     const hasStandby = ix.nodes.some((n) => n.id !== db.id && REPLICA.test(text(n)) && (n.kind === 'DATABASE' || n.kind === 'STORAGE')) || REPLICA.test(text(db));
     if (dependents.length >= 2 && !hasStandby) {
@@ -511,6 +512,7 @@ export function toFixAction(fix: RequirementFix): FixAction {
     callers: fix.callers,
     callees: fix.callees,
     relationship: fix.relationship,
+    ...(fix.companion ? { companion: { label: fix.companion.name, kind: LOWER_KIND[fix.companion.kind], icon: fix.companion.icon, technology: fix.companion.technology } } : {}),
   };
 }
 

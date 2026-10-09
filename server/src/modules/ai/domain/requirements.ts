@@ -1,6 +1,7 @@
 import { STATUS_LABEL, evaluateRequirements, renderRequirements, summariseChecks, type Requirement, type RequirementCheck, type RequirementFix } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type PlanStep } from './plan.ts';
+import { typeOfNode } from './system-model.ts';
 
 /**
  * Tinker and requirements. The judging is the shared `evaluateRequirements` (the same function the advisor and the review use), so tinker
@@ -76,6 +77,8 @@ export function proposeRequirementFixes(doc: DiagramDoc, requirements: readonly 
 
   const aliases = buildAliases(doc);
   const steps: PlanStep[] = [];
+  const reader = doc.graph.nodes.find((n) => typeOfNode(n) === 'worker');
+  let extra = chosen.length;
   chosen.forEach((item, i) => {
     const as = `new${i + 1}`;
     steps.push({ type: 'ADD_NODE', as, name: item.fix.component.name, kind: item.fix.component.kind, technology: item.fix.component.technology });
@@ -86,6 +89,14 @@ export function proposeRequirementFixes(doc: DiagramDoc, requirements: readonly 
     for (const id of [...item.callees].slice(0, 4)) {
       const to = aliases.nodeToAlias.get(id);
       if (to) steps.push({ type: 'CONNECT', source: as, target: to, relationship: item.fix.relationship });
+    }
+    // A queue or topic nobody reads is a problem of its own: it comes with its reader (an existing worker, or a new one).
+    if (item.fix.companion) {
+      if (reader) steps.push({ type: 'CONNECT', source: as, target: aliases.nodeToAlias.get(reader.id)!, relationship: 'delivers events' });
+      else {
+        const consumer = `new${++extra}`;
+        steps.push({ type: 'ADD_NODE', as: consumer, name: item.fix.companion.name, kind: item.fix.companion.kind, technology: item.fix.companion.technology }, { type: 'CONNECT', source: as, target: consumer, relationship: 'delivers events' });
+      }
     }
   });
   const list = chosen.map((c) => `${c.fix.component.name} (for ${[...new Set(c.for)].slice(0, 2).map((t) => `"${t}"`).join(' and ')})`).join(', ');

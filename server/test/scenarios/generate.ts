@@ -1,4 +1,4 @@
-import { archTypeOf, judgeConnection, type ArchType } from '@tinker/shared';
+import { archTypeOf, judgeConnection, type ArchType, type Requirement } from '@tinker/shared';
 import type { DiagramDoc } from '../../src/modules/diagrams/domain/index.ts';
 import { suggestWiring } from '../../src/modules/ai/domain/wiring.ts';
 
@@ -281,4 +281,39 @@ export function scenario(seed: number): Scenario {
     }
   }
   return { seed, doc, history };
+}
+
+/** What people actually write as requirements: functional (what it does) and non-functional (how well), with and without a target. */
+const REQUIREMENT_TEMPLATES: ReadonlyArray<Pick<Requirement, 'kind' | 'category' | 'title' | 'target' | 'priority'>> = [
+  { kind: 'FUNCTIONAL', category: null, title: 'Customers can pay for their orders', target: null, priority: 'MUST' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Users can search the catalogue', target: null, priority: 'SHOULD' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Send email and SMS notifications', target: null, priority: 'SHOULD' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Users can upload product photos', target: null, priority: 'COULD' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Users sign in with their email', target: null, priority: 'MUST' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Live order updates in real time', target: null, priority: 'COULD' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Weekly sales reports for managers', target: null, priority: 'SHOULD' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Run nightly batch jobs', target: null, priority: 'SHOULD' },
+  { kind: 'FUNCTIONAL', category: null, title: 'Recommend products to each user', target: null, priority: 'COULD' },
+  { kind: 'NON_FUNCTIONAL', category: 'AVAILABILITY', title: 'The shop stays up', target: '99.9%', priority: 'MUST' },
+  { kind: 'NON_FUNCTIONAL', category: 'PERFORMANCE', title: 'Pages load fast', target: 'under 200 ms', priority: 'SHOULD' },
+  { kind: 'NON_FUNCTIONAL', category: 'SCALABILITY', title: 'Handle sale-day traffic', target: '10k requests per second', priority: 'SHOULD' },
+  { kind: 'NON_FUNCTIONAL', category: 'SECURITY', title: 'Only signed-in users reach the data', target: null, priority: 'MUST' },
+  { kind: 'NON_FUNCTIONAL', category: 'DURABILITY', title: 'No order is ever lost', target: null, priority: 'MUST' },
+  { kind: 'NON_FUNCTIONAL', category: 'CONSISTENCY', title: 'Stock counts are always right', target: null, priority: 'SHOULD' },
+  { kind: 'NON_FUNCTIONAL', category: 'OBSERVABILITY', title: 'We are alerted when something fails', target: null, priority: 'SHOULD' },
+  { kind: 'NON_FUNCTIONAL', category: 'COMPLIANCE', title: 'Keep an audit trail of changes', target: null, priority: 'MUST' },
+  { kind: 'NON_FUNCTIONAL', category: 'COST', title: 'Keep running costs low', target: null, priority: 'COULD' },
+  { kind: 'NON_FUNCTIONAL', category: 'OTHER', title: 'Easy to deploy', target: null, priority: 'COULD' },
+];
+
+/** One to four requirements chosen at random (each at most once), valid as stored requirements. */
+export function requirementsFor(seed: number): Requirement[] {
+  const r = rng(seed * 7919 + 13);
+  const pool = REQUIREMENT_TEMPLATES.slice();
+  const out: Requirement[] = [];
+  for (let i = 0; i < 1 + r.int(4); i++) {
+    const t = pool.splice(r.int(pool.length), 1)[0]!;
+    out.push({ id: uuid('2', i), ...t, detail: null, nodeIds: [], edgeIds: [], createdAt: '2026-10-09T00:00:00.000Z', updatedAt: '2026-10-09T00:00:00.000Z' });
+  }
+  return out;
 }

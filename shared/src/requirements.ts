@@ -111,6 +111,8 @@ export interface RequirementFix {
   callers: string[];
   callees: string[];
   relationship: string;
+  /** A second component the new one needs to be useful: a queue or topic nobody reads is a problem, so it comes with its consumer. */
+  companion?: RequirementFix['component'];
 }
 
 export interface RequirementCheck {
@@ -130,12 +132,12 @@ const AUDIT = /(cloudtrail|audit|\bconfig\b)/i;
 /** What the words of a functional requirement ask the system to be able to do, and what in a drawing would provide it. */
 const CAPABILITIES: ReadonlyArray<{ id: string; ask: RegExp; provides: RegExp; types?: ArchType[]; label: string; add: RequirementFix['component']; callers: 'door' | 'services' | 'auth'; relationship: string }> = [
   { id: 'payments', ask: /payment|checkout|billing|invoice|subscription|refund|credit card|\bcard\b/i, provides: /pay|bill|checkout|stripe|invoice|subscription|braintree|adyen|razorpay/i, label: 'payments', add: { name: 'Payment Service', kind: 'SERVICE', technology: 'Payments', icon: 'ec2' }, callers: 'door', relationship: 'takes payments' },
-  { id: 'search', ask: /search|find |filter|autocomplete|full.?text/i, provides: /search|opensearch|elastic|algolia|solr/i, types: ['search'], label: 'search', add: { name: 'Search Index', kind: 'DATABASE', technology: 'Amazon OpenSearch', icon: 'opensearch' }, callers: 'services', relationship: 'searches' },
+  { id: 'search', ask: /search|find |filter|autocomplete|full.?text/i, provides: /search|opensearch|elastic|algolia|solr/i, types: ['search'], label: 'search', add: { name: 'Search Index', kind: 'DATABASE', technology: 'Amazon OpenSearch (multi-AZ)', icon: 'opensearch' }, callers: 'services', relationship: 'searches' },
   { id: 'notifications', ask: /notif|e-?mail|\bsms\b|push|alert|remind/i, provides: /notif|e-?mail|\bsms\b|\bses\b|\bsns\b|push|mail|twilio|sendgrid|alert/i, types: ['topic'], label: 'notifications', add: { name: 'Notifications', kind: 'QUEUE', technology: 'Amazon SNS', icon: 'sns' }, callers: 'services', relationship: 'publishes notifications' },
   { id: 'files', ask: /upload|download|\bfiles?\b|image|photo|video|document|attachment|media|export/i, provides: /s3|storage|bucket|media|blob|\bfiles?\b/i, types: ['objectstore'], label: 'file storage', add: { name: 'File Storage', kind: 'STORAGE', technology: 'Amazon S3', icon: 's3' }, callers: 'services', relationship: 'stores files' },
   { id: 'auth', ask: /sign.?in|sign.?up|log.?in|login|authenticat|authori[sz]|register|\bsso\b|password|identity|account/i, provides: /cognito|auth|identity|keycloak|okta|login/i, types: ['auth'], label: 'sign-in', add: { name: 'Authentication', kind: 'SERVICE', technology: 'AWS Cognito', icon: 'cognito' }, callers: 'auth', relationship: 'authenticates users' },
   { id: 'realtime', ask: /real.?time|live |chat|websocket|streaming|push updates/i, provides: /websocket|realtime|real-time|socket|chat|appsync|pubsub/i, types: ['stream'], label: 'real-time updates', add: { name: 'Realtime Gateway', kind: 'GATEWAY', technology: 'API Gateway (WebSocket)', icon: 'api-gateway' }, callers: 'door', relationship: 'keeps a live connection' },
-  { id: 'analytics', ask: /report|analytic|dashboard|insight|business intelligence/i, provides: /analytic|report|warehouse|redshift|athena|quicksight|data lake|\bbi\b/i, types: ['warehouse'], label: 'reporting', add: { name: 'Analytics Warehouse', kind: 'DATABASE', technology: 'Amazon Redshift', icon: 'redshift' }, callers: 'services', relationship: 'loads data' },
+  { id: 'analytics', ask: /report|analytic|dashboard|insight|business intelligence/i, provides: /analytic|report|warehouse|redshift|athena|quicksight|data lake|\bbi\b/i, types: ['warehouse'], label: 'reporting', add: { name: 'Analytics Warehouse', kind: 'DATABASE', technology: 'Amazon Redshift (multi-AZ)', icon: 'redshift' }, callers: 'services', relationship: 'loads data' },
   { id: 'background', ask: /schedul|\bcron\b|batch|background|asynchronous|\basync\b|retry|queue|jobs?\b/i, provides: /queue|worker|job|cron|scheduler|batch|sqs|kafka|kinesis|eventbridge|step functions/i, types: ['queue', 'worker', 'stream', 'workflow'], label: 'background work', add: { name: 'Job Queue', kind: 'QUEUE', technology: 'Amazon SQS', icon: 'sqs' }, callers: 'services', relationship: 'publishes jobs' },
   { id: 'ml', ask: /recommend|machine learning|\bml\b|predict|classif|\bai\b|personali[sz]/i, provides: /sagemaker|\bml\b|model|recommend|bedrock|inference|\bai\b/i, label: 'machine learning', add: { name: 'ML Service', kind: 'SERVICE', technology: 'Amazon SageMaker', icon: 'sagemaker' }, callers: 'services', relationship: 'asks for predictions' },
 ];
@@ -178,21 +180,6 @@ function factsOf(nodes: readonly EvalNode[], edges: readonly EvalEdge[]): Facts 
 const names = (ns: readonly EvalNode[], max = 3) => (ns.length <= max ? ns.map((n) => n.name).join(', ') : `${ns.slice(0, max).map((n) => n.name).join(', ')} and ${ns.length - max} more`);
 const ids = (ns: readonly EvalNode[]) => ns.map((n) => n.id);
 
-/** The longest chain of calls from any component (cycles ignored), as a count of hops. */
-function longestChain(f: Facts): number {
-  const out = new Map<string, string[]>();
-  for (const e of f.edges) out.set(e.source, [...(out.get(e.source) ?? []), e.target]);
-  const memo = new Map<string, number>();
-  const visit = (id: string, seen: Set<string>): number => {
-    if (memo.has(id)) return memo.get(id)!;
-    let best = 0;
-    for (const next of out.get(id) ?? []) if (!seen.has(next)) best = Math.max(best, 1 + visit(next, new Set([...seen, next])));
-    memo.set(id, best);
-    return best;
-  };
-  return Math.max(0, ...f.nodes.map((n) => visit(n.id, new Set([n.id]))));
-}
-
 /**
  * A fix: a component to add and who connects to it. Only connections the architecture model calls normal are kept, so a suggestion can never
  * be the kind of arrow the review would then flag (a firewall calling a service, DNS pointing at a database...).
@@ -200,12 +187,14 @@ function longestChain(f: Facts): number {
 function fix(label: string, component: RequirementFix['component'], callers: EvalNode[], callees: EvalNode[], relationship: string): RequirementFix {
   const added = archTypeOf({ name: component.name, kind: component.kind, technology: component.technology, icon: component.icon });
   const good = (from: ArchType, to: ArchType) => judgeConnection(from, to).level === 'ok';
+  const messaging = ['queue', 'topic', 'stream'].includes(added);
   return {
     label,
     component,
     callers: ids(callers.filter((c) => good(typed(c).type, added))),
     callees: ids(callees.filter((c) => good(added, typed(c).type))),
     relationship,
+    ...(messaging ? { companion: { name: `${component.name} Consumer`.slice(0, 120), kind: 'SERVICE' as const, technology: 'Worker', icon: 'lambda' } } : {}),
   };
 }
 
@@ -222,11 +211,6 @@ function requestCallers(f: Facts): Typed[] {
 function percent(t: string): number | null {
   const m = /(\d{2,3}(?:\.\d+)?)\s*%/.exec(t);
   return m ? Number(m[1]) : null;
-}
-function milliseconds(t: string): number | null {
-  const m = /(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?)\b/i.exec(t);
-  if (!m) return null;
-  return /^m/i.test(m[2]!) ? Number(m[1]) : Number(m[1]) * 1000;
 }
 
 type Judge = Pick<RequirementCheck, 'status' | 'summary' | 'evidence' | 'fixes'>;
@@ -255,7 +239,8 @@ function judgeFunctional(r: Requirement, f: Facts): Judge {
     }
     const callers = c.callers === 'door' ? requestCallers(f) : c.callers === 'auth' ? (f.of('apigateway').length > 0 ? f.of('apigateway').slice(0, 1) : f.of('client').slice(0, 1)) : apps;
     // A component that serves requests with nothing to hand it requests would sit alone: suggest the gateway it needs first, in the reason.
-    missing.push(fix(`Add ${c.add.name}`, c.add, callers.slice(0, 4), c.id === 'realtime' ? apps.slice(0, 2) : [], c.relationship));
+    const reached = c.id === 'realtime' ? apps.filter((a) => !callers.some((x) => x.id === a.id)).slice(0, 2) : [];
+    missing.push(fix(`Add ${c.add.name}`, c.add, callers.slice(0, 4), reached, c.relationship));
   }
   if (missing.length > 0) return gap(`Nothing in the diagram looks like it provides ${wanted.map((c) => c.label).join(' and ')}.`, missing, present);
   return done(`Looks covered by ${names(present)}. Link it to confirm.`, present);
@@ -267,7 +252,8 @@ function judgeNonFunctional(r: Requirement, f: Facts): Judge {
   const clients = f.of('client');
   const data = f.of('sql', 'nosql', 'search');
   const category = r.category ?? 'OTHER';
-  const redundant = (n: EvalNode) => MULTI.test(text(n));
+  // Redundant by its own words ("multi-AZ"), or because a replica or standby is connected to it.
+  const redundant = (n: EvalNode) => MULTI.test(text(n)) || f.nodes.some((o) => o.id !== n.id && MULTI.test(text(o)) && f.hasEdge(n.id, o.id));
 
   switch (category) {
     case 'AVAILABILITY': {
@@ -281,14 +267,19 @@ function judgeNonFunctional(r: Requirement, f: Facts): Judge {
         fixes.push(fix('Add a load balancer', { name: 'Load Balancer', kind: 'GATEWAY', technology: 'Application Load Balancer', icon: 'alb' }, f.front.slice(0, 3), apps.slice(0, 6), 'balances traffic'));
         evidence.push(...apps.slice(0, 3));
       }
-      const single = data.filter((d) => !redundant(d));
+      // A search index is derived data that can be rebuilt; the stores that hold the data are the ones that need a standby.
+      const single = f.of('sql', 'nosql').filter((d) => !redundant(d));
       if (single.length > 0) {
         problems.push(`${names(single)} ${single.length === 1 ? 'has' : 'have'} no replica or multi-AZ setup`);
         evidence.push(...single);
+        const db = single[0]!;
+        fixes.push(fix(`Add a replica of ${db.name}`, { name: `${db.name} Replica`.slice(0, 120), kind: 'DATABASE', technology: db.technology ?? 'Replica', icon: 'rds' }, [db], [], 'replicates to'));
       }
       if (strict && apps.length === 1 && !redundant(apps[0]!)) {
         problems.push(`${apps[0]!.name} is the only service, so it is a single point of failure`);
         evidence.push(apps[0]!);
+        const door = f.doors[f.doors.length - 1];
+        fixes.push(fix(`Run a second instance of ${apps[0]!.name}`, { name: `${apps[0]!.name} Replica`.slice(0, 120), kind: 'SERVICE', technology: 'Second instance', icon: 'ec2' }, door ? [door] : [], [], 'routes requests'));
       }
       return problems.length === 0 ? done('Redundancy is in place where it matters.', [...f.doors, ...data]) : risk(sentence(problems), evidence, fixes);
     }
@@ -304,10 +295,10 @@ function judgeNonFunctional(r: Requirement, f: Facts): Judge {
         evidence.push(...readers);
         fixes.push(fix('Add a cache', { name: 'Cache', kind: 'CACHE', technology: 'ElastiCache / Redis', icon: 'redis' }, readers.slice(0, 4), [], 'caches reads'));
       }
-      const limit = milliseconds(t);
-      const hops = longestChain(f);
-      if (limit !== null && limit <= 300 && hops >= 5) problems.push(`a request passes through ${hops} hops, which is a lot for ${r.target ?? 'that target'}`);
-      if (f.of('objectstore').length > 0 && clients.length > 0 && f.of('cdn').length === 0) {
+      // (A long chain of calls is reported, with its own fix, by the advisor's "services in a row" finding.)
+      // Files that users download directly (static assets, media), not storage that only the services write to.
+      const served = f.of('objectstore').filter((s) => /static|asset|media|site|web|public|image|cdn/i.test(text(s)) || clients.some((c) => f.hasEdge(c.id, s.id)));
+      if (served.length > 0 && clients.length > 0 && f.of('cdn').length === 0) {
         problems.push('files are served with no CDN in front');
         fixes.push(fix('Add a CDN', { name: 'CDN', kind: 'GATEWAY', technology: 'Amazon CloudFront', icon: 'cloudfront' }, f.of('dns').length > 0 ? f.of('dns') : clients.slice(0, 3), f.of('waf').concat(f.doors).slice(0, 1).concat(f.of('objectstore').slice(0, 1)), 'serves cached content'));
       }

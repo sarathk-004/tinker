@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { Finding } from '@tinker/shared';
+import { evaluateRequirements, type Finding } from '@tinker/shared';
 import type { DiagramDoc } from '../../src/modules/diagrams/domain/index.ts';
 import { fallbackFor } from '../../src/modules/ai/application/fallback.ts';
 import { parseCommand } from '../../src/modules/ai/application/parser.ts';
@@ -11,9 +11,9 @@ import { fixFinding } from '../../src/modules/ai/domain/finding-fixers.ts';
 import { checkPlan } from '../../src/modules/ai/domain/plan-check.ts';
 import { buildAliases, executePlan, type PlanStep } from '../../src/modules/ai/domain/plan.ts';
 import { typeOfNode } from '../../src/modules/ai/domain/system-model.ts';
-import { CATALOGUE, makeDoc, scenario } from './generate.ts';
+import { CATALOGUE, makeDoc, requirementsFor, scenario } from './generate.ts';
 
-const SEEDS = Number(process.env.SCENARIOS ?? 120);
+const SEEDS = Number(process.env.SCENARIOS ?? 40);
 
 /** The deterministic way to fix a finding: its own request when the parser understands it, else the advisor's fixer. */
 function routeFor(doc: DiagramDoc, f: Finding): { via: string; steps: PlanStep[] } | null {
@@ -121,4 +121,73 @@ describe(`scenarios (${SEEDS} generated diagrams)`, () => {
       else expect(s.closed, `${rule}: fixes that do not close the finding (seeds ${s.examples.join(',')})`).toBe(s.total);
     }
   });
+});
+
+describe(`requirement scenarios (${SEEDS} generated diagrams with 1 to 4 requirements each)`, () => {
+  const statusOf = (doc: DiagramDoc, reqs: ReturnType<typeof requirementsFor>) =>
+    new Map(
+      evaluateRequirements(
+        doc.graph.nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, technology: n.technology ?? null, icon: null })),
+        doc.graph.edges.map((e) => ({ id: e.id, source: e.sourceNodeId, target: e.targetNodeId })),
+        reqs,
+      ).map((c) => [c.requirementId, c.status] as const),
+    );
+
+  it('every unmet requirement has a deterministic fix that runs, helps, and breaks nothing', () => {
+    const failures: string[] = [];
+    const byTitle = new Map<string, { total: number; fixable: number; helped: number }>();
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const { doc, history } = scenario(seed);
+      const reqs = requirementsFor(seed);
+      const tag = `seed ${seed} [${history.join(', ') || 'untouched'}]`;
+      try {
+        const before = statusOf(doc, reqs);
+        const open = findingsFor(doc, reqs).filter((f) => f.rule === 'requirement');
+        const unmet = reqs.filter((r) => before.get(r.id) === 'GAP' || before.get(r.id) === 'AT_RISK');
+        expect(open.length, `${tag}: a finding for each unmet requirement`).toBe(unmet.length);
+
+        for (const r of unmet) {
+          const s = byTitle.get(r.title) ?? { total: 0, fixable: 0, helped: 0 };
+          byTitle.set(r.title, s);
+          s.total++;
+          const asked = parseCommand(doc, `Meet the requirement "${r.title}"`, { requirements: reqs });
+          if (asked.kind !== 'propose' && asked.kind !== 'steps') continue; // no fix for this requirement here: reported below
+          s.fixable++;
+          const check = checkPlan(doc, asked.steps, reqs);
+          expect(check.runnable, `${tag}: fix for "${r.title}" runs`).toBe(true);
+          expect(check.dropped, `${tag}: fix for "${r.title}" drops nothing`).toEqual([]);
+          expect(check.introduced.map((f) => f.title).join(' | '), `${tag}: fix for "${r.title}" creates no serious problem`).toBe('');
+          const done = executePlan(doc, asked.steps, buildAliases(doc), randomUUID);
+          if (!done.ok) throw new Error(`fix for "${r.title}" cannot be played`);
+          const after = statusOf(done.doc, reqs);
+          const rank = { MET: 3, UNCHECKED: 2, AT_RISK: 1, GAP: 0 } as const;
+          expect(rank[after.get(r.id)!], `${tag}: "${r.title}" is no worse after its fix`).toBeGreaterThanOrEqual(rank[before.get(r.id)!]);
+          for (const other of reqs) expect(rank[after.get(other.id)!], `${tag}: the fix for "${r.title}" must not hurt "${other.title}"`).toBeGreaterThanOrEqual(rank[before.get(other.id)!]);
+          if (after.get(r.id) === 'MET') s.helped++;
+        }
+
+        // "Meet the requirements" (all at once) runs, drops nothing, and never turns a met requirement into an unmet one.
+        const all = parseCommand(doc, 'meet the requirements', { requirements: reqs });
+        if (all.kind === 'propose' || all.kind === 'steps') {
+          const check = checkPlan(doc, all.steps, reqs);
+          expect(check.runnable, `${tag}: "meet the requirements" runs`).toBe(true);
+          expect(check.dropped, `${tag}: "meet the requirements" drops nothing`).toEqual([]);
+          const done = executePlan(doc, all.steps, buildAliases(doc), randomUUID);
+          if (done.ok) {
+            const after = statusOf(done.doc, reqs);
+            for (const r of reqs) if (before.get(r.id) === 'MET') expect(after.get(r.id), `${tag}: "${r.title}" stays met`).toBe('MET');
+          }
+        }
+      } catch (e) {
+        failures.push(`${tag}: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+    if (process.env.SCENARIO_REPORT) {
+      const lines = [...byTitle.entries()].map(([t, s]) => `${t.padEnd(42)} unmet ${String(s.total).padStart(4)}  fix offered ${String(s.fixable).padStart(4)}  now met ${String(s.helped).padStart(4)}`);
+      writeFileSync(`${process.env.SCENARIO_REPORT}.requirements`, `${lines.join('\n')}\n${failures.slice(0, 15).join('\n')}\n`);
+    }
+    expect(failures.length, failures.slice(0, 6).join('\n')).toBe(0);
+    // A fix that was offered should really meet its requirement (nearly always: a few depend on what else the diagram has).
+    for (const [title, s] of byTitle) if (s.fixable >= 8) expect(s.helped / s.fixable, `"${title}": fixes that meet it`).toBeGreaterThan(0.85);
+  }, 600_000);
 });

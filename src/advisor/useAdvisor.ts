@@ -38,6 +38,10 @@ export async function applyFix(action: FixAction): Promise<void> {
     if (!id) return;
     for (const caller of action.callers) await store.connect(caller, id, action.relationship);
     for (const callee of action.callees) await store.connect(id, callee, action.relationship);
+    if (action.companion) {
+      const companion = await store.addNode(toSpec(action.companion));
+      if (companion) await store.connect(id, companion, 'delivers events');
+    }
   } else if (action.type === 'addAfter') {
     const id = await store.addNode(toSpec(action.component));
     if (id) await store.connect(action.from, id, action.relationship);

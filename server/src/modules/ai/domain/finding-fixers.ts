@@ -149,18 +149,17 @@ const FIXERS: Record<string, Fixer> = {
 
   'external-dependency': (c) => {
     const [ext, ...callers] = c.finding.nodeIds;
-    const caller = callers.find((x) => c.edgeBetween(x, ext!));
-    if (!caller) return null;
+    const calling = callers.filter((x) => c.edgeBetween(x, ext!));
+    if (calling.length === 0) return null;
     const e = c.node(ext!)!;
-    const cn = c.node(caller)!;
-    return done(`${cn.name} waits for ${e.name}, which you do not control. I would hand the call to a queue and a worker, so ${cn.name} no longer waits.`, [
+    const names = calling.map((x) => c.node(x)!.name);
+    const steps: PlanStep[] = [
       { type: 'ADD_NODE', as: 'new1', name: `${e.name} Queue`.slice(0, 120), kind: 'QUEUE', technology: QUEUE_TECH },
       { type: 'ADD_NODE', as: 'new2', name: `${e.name} Worker`.slice(0, 120), kind: 'SERVICE', technology: 'Worker' },
-      { type: 'DISCONNECT', edge: c.edgeBetween(caller, ext!)! },
-      { type: 'CONNECT', source: c.alias(caller), target: 'new1', relationship: 'publishes events' },
-      { type: 'CONNECT', source: 'new1', target: 'new2', relationship: 'delivers events' },
-      { type: 'CONNECT', source: 'new2', target: c.alias(ext!), relationship: 'calls the API' },
-    ]);
+    ];
+    for (const x of calling) steps.push({ type: 'DISCONNECT', edge: c.edgeBetween(x, ext!)! }, { type: 'CONNECT', source: c.alias(x), target: 'new1', relationship: 'publishes events' });
+    steps.push({ type: 'CONNECT', source: 'new1', target: 'new2', relationship: 'delivers events' }, { type: 'CONNECT', source: 'new2', target: c.alias(ext!), relationship: 'calls the API' });
+    return done(`${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`} wait${names.length === 1 ? 's' : ''} for ${e.name}, which you do not control. I would hand the calls to a queue and a worker, so nothing waits for it.`, steps);
   },
 
   'shared-database': (c) => {
@@ -243,7 +242,12 @@ function stepsForAction(c: Ctx, action: FixAction): FixPlan | null {
       const steps: PlanStep[] = [add('new1')];
       for (const id of action.callers.filter(known)) steps.push({ type: 'CONNECT', source: c.alias(id), target: 'new1', relationship: action.relationship });
       for (const id of action.callees.filter(known)) steps.push({ type: 'CONNECT', source: 'new1', target: c.alias(id), relationship: action.relationship });
-      return done(`I would add ${comp!.label} and wire it in.`, steps);
+      if (action.companion) {
+        const reader = c.doc.graph.nodes.find((n) => typeOfNode(n) === 'worker');
+        if (reader) steps.push({ type: 'CONNECT', source: 'new1', target: c.alias(reader.id), relationship: 'delivers events' });
+        else steps.push({ type: 'ADD_NODE', as: 'new2', name: action.companion.label.slice(0, 120), kind: 'SERVICE', technology: action.companion.technology }, { type: 'CONNECT', source: 'new1', target: 'new2', relationship: 'delivers events' });
+      }
+      return done(`I would add ${comp!.label}${action.companion ? ' and something that reads it' : ''} and wire ${action.companion ? 'them' : 'it'} in.`, steps);
     }
     case 'insertBetween': {
       if (!known(action.source) || !known(action.target)) return null;

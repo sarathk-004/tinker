@@ -253,7 +253,7 @@ export function parseCommand(doc: DiagramDoc, input: string, context: ParseConte
     const wanted = norm(m[1]!);
     const found = (context.requirements ?? []).find((r) => norm(r.title) === wanted) ?? (context.requirements ?? []).find((r) => norm(r.title).includes(wanted) || wanted.includes(norm(r.title)));
     if (!found) return { kind: 'clarify', question: `I could not find a requirement called "${m[1]}". Open the Requirements tab to see them.`, options: [] };
-    const fixes = proposeRequirementFixes(doc, [found]);
+    const fixes = proposeRequirementFixes(doc, [found]) ?? fixThroughFinding(doc, found, context.requirements ?? []);
     if (!fixes) return { kind: 'clarify', question: `${reportRequirements(doc, [found])}\nThere is nothing I can add that would change that.`, options: [] };
     return { kind: 'propose', question: fixes.question, steps: fixes.steps };
   }
@@ -526,4 +526,21 @@ function placeComponent(doc: DiagramDoc, aliases: AliasMap, alias: string, name:
 export function bestEffortPlan(doc: DiagramDoc, requirements: readonly Requirement[]): { question: string; steps: PlanStep[] } | null {
   const plan = fixTheFlow(doc, buildAliases(doc), requirements);
   return plan && plan.kind === 'propose' ? { question: plan.question, steps: plan.steps } : null;
+}
+
+const FINDING_CATEGORY: Record<string, string> = { AVAILABILITY: 'Reliability', PERFORMANCE: 'Performance', SCALABILITY: 'Scalability', SECURITY: 'Security', DURABILITY: 'Reliability', CONSISTENCY: 'Reliability', OBSERVABILITY: 'Observability', COMPLIANCE: 'Security' };
+const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low'];
+
+/** A requirement at risk because of a problem the advisor already knows how to fix (a client reaching a database, a long chain): that fix is how it gets met. */
+function fixThroughFinding(doc: DiagramDoc, requirement: Requirement, requirements: readonly Requirement[]): { question: string; steps: PlanStep[] } | null {
+  const category = requirement.category ? FINDING_CATEGORY[requirement.category] : undefined;
+  if (!category) return null;
+  const candidates = findingsFor(doc, requirements)
+    .filter((f) => f.rule !== 'requirement' && f.category === category)
+    .sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
+  for (const f of candidates) {
+    const fix = fixFinding(doc, f);
+    if (fix) return { question: `For "${requirement.title}": ${fix.question}`, steps: fix.steps };
+  }
+  return null;
 }
