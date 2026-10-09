@@ -237,3 +237,9 @@ Date for all records below: 2026-10-05 (I0). "User" = explicit answer in chat; "
 - Questions about how a component is or should be connected ("what should Amazon SQS be connected to", "where does the queue get its data") are answered from that model with no model request. The answer says what is true now, who could normally feed or receive from it, anything wrong around it, and the usual way to connect it.
 - The model is given the same facts (types, senders, receivers, PROBLEM lines) in its advice and change prompts, and is told never to say a component receives from itself or from something it is not connected to.
 - Next steps of the plan: a model router with deterministic fallbacks, an answer cache keyed on the diagram version, streamed wording, and decisions feeding the same model.
+
+## Model router (2026-10-09)
+- `application/router.ts` chooses a tier for every model request with a program, not a model: short concrete requests are `small`; long ones, ones with several parts, ones asking for judgement (improve, review, why, compare, properly, requirements) and diagrams over 25 components are `large`.
+- `providers/router.ts` is one provider made of two models. It sends each tier to its model, and when the chosen model fails (outage, rate limit, timeout, unusable output) it tries the other one inside the same deadline. An unusable answer from the small model is retried on the large one (`provider-call.ts`). Requests that rules can answer never reach either model.
+- `GEMINI_MODEL_LARGE` (optional) names the large model; it applies to the server key and to people's own keys. Unset, there is one model and behaviour is unchanged. Daily limits count one request per task, whichever model answers.
+- Still to come: an answer cache, streamed wording, and a deterministic answer when both models fail.

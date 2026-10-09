@@ -11,6 +11,7 @@ import { ProviderError } from '../providers/types.ts';
 import { ADVICE_RESPONSE_JSON_SCHEMA, ADVICE_SYSTEM_INSTRUCTION, adviceOutputSchema, analyzeQuestion, buildAdvicePrompt, fallbackAnswer, resolveHighlights, tidyAdviceOutput } from './advice.ts';
 import { persistTurn, type AiDeps } from './ai-service.ts';
 import { runProvider } from './provider-call.ts';
+import { chooseTier } from './router.ts';
 
 const HISTORY_TURNS = 8;
 
@@ -55,7 +56,7 @@ export async function askAdvice(deps: AiDeps, actor: { userId: string }, diagram
           await deps.ai.usage.consume(actor.userId, 'AI');
           const out = await runProvider({
             provider: providers.provider,
-            request: { systemInstruction: ADVICE_SYSTEM_INSTRUCTION, content: prompt.content, responseSchema: ADVICE_RESPONSE_JSON_SCHEMA as unknown as Record<string, unknown> },
+            request: { tier: chooseTier('ask', request.question, doc.graph.nodes.length), systemInstruction: ADVICE_SYSTEM_INSTRUCTION, content: prompt.content, responseSchema: ADVICE_RESPONSE_JSON_SCHEMA as unknown as Record<string, unknown> },
             deadlineMs: deps.ai.deadlineMs,
             onAttempt: (a) => deps.metric?.('ai provider attempt', { ...a, kind: 'ask', model: deps.ai.model, deadlineMs: deps.ai.deadlineMs }),
             parse: (output) => {

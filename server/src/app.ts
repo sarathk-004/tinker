@@ -9,6 +9,7 @@ import type { Pool } from './infrastructure/database/pool.ts';
 import { createConcurrencyLimiter } from './infrastructure/http/concurrency-limiter.ts';
 import { createRateLimiter, type RateLimiter } from './infrastructure/http/rate-limiter.ts';
 import { createGeminiProvider } from './modules/ai/providers/gemini.ts';
+import { createRoutedProvider } from './modules/ai/providers/router.ts';
 import { disabledProvider } from './modules/ai/providers/fake.ts';
 import type { InterpretationProvider } from './modules/ai/providers/types.ts';
 import type { TestHooks } from './infrastructure/idempotency/mutation-requests.ts';
@@ -175,7 +176,12 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     options.authenticate ??
     (options.pool && options.verifier ? createJwtAuthenticator(options.pool, options.verifier) : rejectAllAuthenticator);
   // The operator's own providers (used in `server` and `user_or_server` modes) ...
-  const serverProvider = options.aiProvider ?? (config.ai.apiKey ? createGeminiProvider({ apiKey: config.ai.apiKey, model: config.ai.model, thinkingLevel: config.ai.thinkingLevel }) : disabledProvider);
+  const smallModel = config.ai.apiKey ? createGeminiProvider({ apiKey: config.ai.apiKey, model: config.ai.model, thinkingLevel: config.ai.thinkingLevel }) : disabledProvider;
+  const serverProvider =
+    options.aiProvider ??
+    (config.ai.apiKey && config.ai.largeModel && config.ai.largeModel !== config.ai.model
+      ? createRoutedProvider({ small: smallModel, large: createGeminiProvider({ apiKey: config.ai.apiKey, model: config.ai.largeModel, thinkingLevel: config.ai.thinkingLevel }) })
+      : smallModel);
   const serverSpeech = options.speechProvider ?? (config.ai.apiKey ? createGeminiSpeech({ apiKey: config.ai.apiKey, models: config.ai.ttsModels, voice: config.ai.ttsVoice }) : disabledSpeech);
   const serverLive = options.liveGateway ?? (config.ai.apiKey ? createGeminiLiveGateway({ apiKey: config.ai.apiKey, model: config.ai.liveModel }) : disabledLiveGateway);
   const server = { provider: serverProvider, live: serverLive, speech: serverSpeech, configured: serverProvider.available || serverLive.available || serverSpeech.available };
@@ -188,7 +194,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
           mode: config.aiKeys.mode,
           secretBox: config.aiKeys.secret ? createSecretBox({ current: config.aiKeys.secret, previous: config.aiKeys.previousSecrets }) : undefined,
           server,
-          models: { chat: config.ai.model, thinkingLevel: config.ai.thinkingLevel, live: config.ai.liveModel, tts: config.ai.ttsModels, ttsVoice: config.ai.ttsVoice },
+          models: { chat: config.ai.model, large: config.ai.largeModel, thinkingLevel: config.ai.thinkingLevel, live: config.ai.liveModel, tts: config.ai.ttsModels, ttsVoice: config.ai.ttsVoice },
           ...(options.checkAiKey ? { checkKey: options.checkAiKey } : {}),
           ...(options.buildUserProviders ? { build: options.buildUserProviders } : {}),
           log: (message, data) => app.log.warn(data, message),

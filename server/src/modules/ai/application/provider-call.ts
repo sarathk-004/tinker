@@ -31,6 +31,7 @@ export async function runProvider<T>(input: ProviderCall<T>): Promise<T> {
   const total = new AbortController();
   const totalTimer = setTimeout(() => total.abort(), input.deadlineMs);
 
+  let escalate = false;
   try {
     for (let attempt = 0; ; attempt++) {
       // One controller per attempt: aborted by the total deadline, or by the first-attempt cap.
@@ -48,7 +49,9 @@ export async function runProvider<T>(input: ProviderCall<T>): Promise<T> {
       const attemptStarted = now();
       const report = (outcome: 'ok' | ProviderError['kind']) => input.onAttempt?.({ attempt, ms: now() - attemptStarted, outcome });
       try {
-        const call = input.provider.interpret(input.request, { signal: attemptController.signal });
+        // A small model's unusable answer is retried on the large one.
+        const request = escalate ? { ...input.request, tier: 'large' as const } : input.request;
+        const call = input.provider.interpret(request, { signal: attemptController.signal });
         call.catch(() => undefined); // a result arriving after the deadline is ignored, never an unhandled rejection
         const result = await Promise.race([call, stopped]);
         const value = input.parse(result.output);
@@ -58,6 +61,7 @@ export async function runProvider<T>(input: ProviderCall<T>): Promise<T> {
         const totalExpired = total.signal.aborted;
         const failure = error instanceof ProviderError ? error : new ProviderError('unavailable', 'The AI provider failed.');
         report(totalExpired ? 'timeout' : failure.kind);
+        if (failure.kind === 'bad_output') escalate = true;
         const remaining = input.deadlineMs - (now() - started);
         // A first attempt that merely hit its own cap is worth retrying; the total deadline never is.
         const retryable = failure.transient || (failure.kind === 'timeout' && !totalExpired);

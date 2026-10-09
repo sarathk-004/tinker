@@ -43,6 +43,8 @@ const envSchema = z
     GEMINI_API_KEY: z.string().min(8).optional(),
     /** Default measured on 2026-10-06 with this app's real prompt: gemini-3.5-flash-lite answers in ~1.5-2 s; gemini-3.8-flash was overloaded and hung. */
     GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+    /** The stronger model for demanding tasks (see modules/ai/application/router.ts). Unset: every task uses GEMINI_MODEL. */
+    GEMINI_MODEL_LARGE: z.string().min(1).optional(),
     /** `off` omits the setting. `minimal` is rejected by some models (it was by gemini-3.8-flash). */
     GEMINI_THINKING_LEVEL: z.enum(['off', 'minimal', 'low', 'medium', 'high']).default('low'),
     /**
@@ -120,6 +122,7 @@ export interface Config {
     /** Secret. Never log or return it. */
     apiKey: string | undefined;
     model: string;
+    largeModel: string | undefined;
     thinkingLevel: 'off' | 'minimal' | 'low' | 'medium' | 'high';
     liveModel: string;
     /** Comma-separated, tried in order (the free tier of the older preview models allows only ~10 requests a day). */
@@ -183,6 +186,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
     ai: {
       apiKey: e.GEMINI_API_KEY,
       model: e.GEMINI_MODEL,
+      largeModel: e.GEMINI_MODEL_LARGE,
       thinkingLevel: e.GEMINI_THINKING_LEVEL,
       liveModel: e.GEMINI_LIVE_MODEL,
       ttsModels: e.GEMINI_TTS_MODEL.split(',').map((m) => m.trim()).filter(Boolean),

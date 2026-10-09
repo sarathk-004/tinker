@@ -1,5 +1,6 @@
 import type { Requirement } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
+import { chooseTier } from './router.ts';
 import { reviewForPrompt } from '../domain/connection-fixes.ts';
 import { requirementsForPrompt } from '../domain/requirements.ts';
 import { MODEL_RESPONSE_JSON_SCHEMA, dropOverlongOptionalFields, modelOutputSchema } from '../domain/model-output.ts';
@@ -69,7 +70,7 @@ export async function interpretRequest(input: InterpretInput): Promise<Interpret
   try {
     return await runProvider({
     provider,
-    request: { systemInstruction: SYSTEM_INSTRUCTION, content: prompt.content, responseSchema: MODEL_RESPONSE_JSON_SCHEMA as unknown as Record<string, unknown> },
+    request: { tier: chooseTier('change', input.text, input.doc.graph.nodes.length), systemInstruction: SYSTEM_INSTRUCTION, content: prompt.content, responseSchema: MODEL_RESPONSE_JSON_SCHEMA as unknown as Record<string, unknown> },
     deadlineMs: input.deadlineMs,
     ...(input.now ? { now: input.now } : {}),
     ...(input.minRetryBudgetMs !== undefined ? { minRetryBudgetMs: input.minRetryBudgetMs } : {}),

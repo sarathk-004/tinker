@@ -3,6 +3,7 @@ import type { Pool } from '../../infrastructure/database/pool.ts';
 import { AppError } from '../../infrastructure/http/errors.ts';
 import { SecretBoxError, type SecretBox } from '../../infrastructure/crypto/secret-box.ts';
 import { createGeminiProvider } from '../ai/providers/gemini.ts';
+import { createRoutedProvider } from '../ai/providers/router.ts';
 import { disabledProvider } from '../ai/providers/fake.ts';
 import type { InterpretationProvider } from '../ai/providers/types.ts';
 import { createGeminiLiveGateway } from '../voice/gemini-live.ts';
@@ -45,7 +46,7 @@ export interface AiAccessOptions {
   secretBox: SecretBox | undefined;
   /** The operator's own providers (used in `server` and `user_or_server` modes). */
   server: Omit<AiProviders, 'source'> & { configured: boolean };
-  models: { chat: string; thinkingLevel: 'off' | 'minimal' | 'low' | 'medium' | 'high'; live: string; tts: string[]; ttsVoice: string };
+  models: { chat: string; /** The stronger model for demanding tasks; unset means one model for everything. */ large?: string | undefined; thinkingLevel: 'off' | 'minimal' | 'low' | 'medium' | 'high'; live: string; tts: string[]; ttsVoice: string };
   /** Tests inject a fake check and fake provider factories. */
   checkKey?: (apiKey: string) => Promise<KeyCheck>;
   build?: (apiKey: string) => Omit<AiProviders, 'source'>;
@@ -88,10 +89,16 @@ const last4 = (key: string) => key.slice(-4);
 export function createAiAccess(options: AiAccessOptions): AiAccess {
   const { pool, mode, secretBox, server } = options;
   const check = options.checkKey ?? ((key: string) => checkGeminiKey(key));
+  const geminiFor = (apiKey: string): InterpretationProvider => {
+    const small = createGeminiProvider({ apiKey, model: options.models.chat, thinkingLevel: options.models.thinkingLevel });
+    const largeModel = options.models.large;
+    if (!largeModel || largeModel === options.models.chat) return small;
+    return createRoutedProvider({ small, large: createGeminiProvider({ apiKey, model: largeModel, thinkingLevel: options.models.thinkingLevel }), ...(options.log ? { onFallback: (i) => options.log!('ai model fallback', i) } : {}) });
+  };
   const build =
     options.build ??
     ((apiKey: string) => ({
-      provider: createGeminiProvider({ apiKey, model: options.models.chat, thinkingLevel: options.models.thinkingLevel }),
+      provider: geminiFor(apiKey),
       live: createGeminiLiveGateway({ apiKey, model: options.models.live }),
       speech: createGeminiSpeech({ apiKey, models: options.models.tts, voice: options.models.ttsVoice }),
     }));

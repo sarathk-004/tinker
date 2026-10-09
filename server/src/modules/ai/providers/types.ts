@@ -41,6 +41,8 @@ export interface ProviderRequest {
   content: string;
   /** JSON Schema the output must follow. */
   responseSchema: Record<string, unknown>;
+  /** How demanding the task is (see application/router.ts). A router sends `small` to the quick model and `large` to the stronger one. */
+  tier?: 'small' | 'large';
 }
 
 export interface ProviderResult {
