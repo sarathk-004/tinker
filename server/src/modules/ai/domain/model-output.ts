@@ -44,7 +44,7 @@ export const MODEL_RESPONSE_JSON_SCHEMA = {
     options: { type: 'array', items: { type: 'string' }, maxItems: 6 },
     commands: {
       type: 'array',
-      maxItems: MAX_MODEL_PROPOSAL_STEPS,
+      // No maxItems here: Google rejects this schema as too complex once the limit is above 16. The limit is enforced by modelOutputSchema.
       items: {
         type: 'object',
         properties: {
