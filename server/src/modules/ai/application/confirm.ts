@@ -14,6 +14,10 @@ const NO = new Set([
   'no leave it as it is', 'no leave it', 'no never mind', 'no cancel', 'no dont', 'no stop',
 ]);
 
+/** Other short ways to say yes to a proposal: "make the changes", "apply that", "go for it". */
+const YES_PHRASE =
+  /^(?:yes |ok |okay |sure |please )*(?:make|apply|do|go with|go for|carry out|execute) (?:the |those |these |that |this |all the |all )?(?:changes?|fix(?:es)?|it|that|this|them|all|suggestions?|proposal|plan)(?: please)?$|^(?:go for it|proceed|make it so|looks good|apply)$/;
+
 /**
  * Exactly the short replies that mean yes or no. Anything longer ("no, add Redis instead") is a new request and is handled as one,
  * never mistaken for a cancel. Exact matching on purpose: a reply that merely STARTS with "yes" must not apply a stored plan.
@@ -25,7 +29,7 @@ export function classifyReply(text: string): 'YES' | 'NO' | null {
     .replace(/[^a-z ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (YES.has(t)) return 'YES';
+  if (YES.has(t) || YES_PHRASE.test(t)) return 'YES';
   if (NO.has(t)) return 'NO';
   return null;
 }

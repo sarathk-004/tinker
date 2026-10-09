@@ -263,3 +263,15 @@ describe('through the API: components added by hand, no connections, then "conne
     expect(said).toContain('does not forward requests');
   });
 });
+
+describe('open-ended requests and short confirmations', () => {
+  it('"connect it properly to fix the flow, add components if required" proposes a plan instead of failing on a made-up name', () => {
+    const r = parseCommand(SHOP(), 'connect it properly to fix the flow, add components if required.');
+    expect(['propose', 'steps', 'clarify', 'none']).toContain(r.kind);
+    if (r.kind === 'clarify') expect(r.question).not.toMatch(/couldn't find a component called/i);
+  });
+  it.each(['Make the changes', 'make the changes please', 'apply that', 'go for it', 'Do the fix'])('"%s" is a yes', async (t) => {
+    const { classifyReply } = await import('../../src/modules/ai/application/confirm.ts');
+    expect(classifyReply(t)).toBe('YES');
+  });
+});

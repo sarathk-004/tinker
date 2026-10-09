@@ -3,6 +3,7 @@ import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type AliasMap, type PlanStep } from '../domain/plan.ts';
 import type { Requirement } from '@tinker/shared';
 import { proposeConnectionFixes } from '../domain/connection-fixes.ts';
+import { MAX_PROPOSED_STEPS } from '../domain/plan.ts';
 import { proposeRequirementFixes, reportRequirements } from '../domain/requirements.ts';
 import { archTypeOf, TYPE_LABEL } from '@tinker/shared';
 import { WIRING_EXPLANATION, suggestWiring, suggestWiringFor } from '../domain/wiring.ts';
@@ -346,6 +347,12 @@ export function parseCommand(doc: DiagramDoc, input: string, context: ParseConte
     if (target.ok) return placeComponent(doc, aliases, target.alias, target.name);
   }
 
+  // --- open-ended "make the flow right": fix wrong connections, wire what is loose, meet the requirements, in one plan to confirm ---
+  if (asksToFixFlow(text)) {
+    const plan = fixTheFlow(doc, aliases, context.requirements ?? []);
+    if (plan) return plan;
+  }
+
   // --- connect ---
   const connect =
     /^(?:connect|link|wire|join)\s+(.+?)\s+(?:to|with|and|->|→)\s+(.+)$/i.exec(text) ??
@@ -422,6 +429,37 @@ function asksToWireEverything(text: string): boolean {
   if (!rest.every((w) => WIRE_FILLER.has(w))) return false;
   // "connect all to X" names a target: leave that to the pair rule.
   return !/\b(?:to|with)\s+(?!each other|one another|them|it|everything|all)\w/i.test(text);
+}
+
+const FLOW_VERB = /^(?:please\s+)?(?:connect|link|wire|fix|correct|repair|improve|sort out|clean up|adjust|rework|redo|make)\b/i;
+const FLOW_OBJECT = /\b(?:properly|logically|correctly|sensibly|appropriately|flow|wiring|connections?|architecture|diagram|design|everything|it all|requirements?)\b/i;
+/** Open-ended requests to put the whole thing right, which name no pair ("connect it properly to fix the flow, add components if required"). */
+function asksToFixFlow(text: string): boolean {
+  return text.length <= 200 && FLOW_VERB.test(text) && FLOW_OBJECT.test(text) && !/\bbetween\b/i.test(text);
+}
+
+/** Remove the wrong connections, connect what is loose and add what the requirements need, as one plan to confirm. null when the rules have nothing to do (the model then gets the request). */
+function fixTheFlow(doc: DiagramDoc, aliases: AliasMap, requirements: readonly Requirement[]): ParseResult | null {
+  const fixes = proposeConnectionFixes(doc);
+  const steps: PlanStep[] = [...(fixes?.steps ?? [])];
+  const parts: string[] = [];
+  if (fixes) parts.push(fixes.question.replace(/\s*Do that\?$/, ''));
+  else {
+    const wiring = suggestWiring(doc);
+    if (wiring.edges.length > 0) {
+      for (const e of wiring.edges) steps.push({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship });
+      parts.push(`I would connect ${wiring.edges.length} loose connection${wiring.edges.length === 1 ? '' : 's'} the way a request really travels.`);
+    }
+  }
+  if (requirements.length > 0) {
+    const req = proposeRequirementFixes(doc, requirements);
+    if (req && steps.length + req.steps.length <= MAX_PROPOSED_STEPS) {
+      steps.push(...req.steps);
+      parts.push(req.question.replace(/\s*Do that\?$/, ''));
+    }
+  }
+  if (steps.length === 0) return null;
+  return { kind: 'propose', question: `${parts.join(' ')} Do that?`, steps };
 }
 
 /** Connect the components that are not connected yet, by the rules in `wiring.ts`. Only adds; never removes or changes anything. */
