@@ -3,6 +3,8 @@ import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type AliasMap, type PlanStep } from '../domain/plan.ts';
 import type { Requirement } from '@tinker/shared';
 import { blueprintFor, planBlueprint } from '../domain/blueprints.ts';
+import { fixFinding } from '../domain/finding-fixers.ts';
+import { findingsFor } from '../domain/advisor-facts.ts';
 import { proposeConnectionFixes } from '../domain/connection-fixes.ts';
 import { MAX_PROPOSED_STEPS } from '../domain/plan.ts';
 import { proposeRequirementFixes, reportRequirements } from '../domain/requirements.ts';
@@ -356,6 +358,17 @@ export function parseCommand(doc: DiagramDoc, input: string, context: ParseConte
     if (target.ok) return placeComponent(doc, aliases, target.alias, target.name);
   }
 
+  // --- "Fix this issue in the diagram: <the advisor's title> ...": the advisor's own deterministic fix for that finding ---
+  if ((m = /^fix this (?:issue|problem|finding)(?: in the diagram)?\s*:\s*(.+)$/i.exec(text))) {
+    const wanted = m[1]!.trim().toLowerCase();
+    const finding = findingsFor(doc, context.requirements ?? [])
+      .filter((f) => wanted.startsWith(f.title.toLowerCase()) || f.title.toLowerCase().startsWith(wanted))
+      .sort((a, b) => b.title.length - a.title.length)[0];
+    const fix = finding ? fixFinding(doc, finding) : null;
+    if (fix) return { kind: 'propose', question: fix.question, steps: fix.steps };
+    if (finding) return { kind: 'none' }; // a finding with no deterministic fix goes to the model, never to the general rules below
+  }
+
   // --- open-ended "make the flow right": fix wrong connections, wire what is loose, meet the requirements, in one plan to confirm ---
   if (asksToFixFlow(text)) {
     const plan = fixTheFlow(doc, aliases, context.requirements ?? []);
@@ -507,4 +520,10 @@ function placeComponent(doc: DiagramDoc, aliases: AliasMap, alias: string, name:
   const notes = [...result.notes];
   if (result.guessed.length > 0) notes.push(`Where the names did not say, I paired ${result.guessed.slice(0, 2).join('; ')}. Check that.`);
   return { kind: 'steps', steps, ...(notes.length > 0 ? { note: notes.join(' ') } : {}) };
+}
+
+/** What the rules can do on their own for a vague request: remove wrong connections, connect what is loose, meet the requirements. */
+export function bestEffortPlan(doc: DiagramDoc, requirements: readonly Requirement[]): { question: string; steps: PlanStep[] } | null {
+  const plan = fixTheFlow(doc, buildAliases(doc), requirements);
+  return plan && plan.kind === 'propose' ? { question: plan.question, steps: plan.steps } : null;
 }

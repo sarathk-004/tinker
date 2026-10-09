@@ -93,7 +93,8 @@ describe('a worker drawn with the queue shape', () => {
     const f = findingsFor(d, []);
     expect(f.some((x) => x.rule === 'queue-without-consumer' && /Queue Worker/.test(x.title))).toBe(false);
     const orphan = f.find((x) => x.rule === 'queue-without-producer')!;
-    expect(orphan.prompt).toBe('Connect Payment Service to Amazon SQS');
-    expect(parseCommand(d, orphan.prompt!).kind).toBe('steps');
+    const fix = parseCommand(d, orphan.prompt!);
+    expect(fix.kind).toBe('propose');
+    expect(fix.kind === 'propose' && fix.steps).toEqual([{ type: 'CONNECT', source: 'n3', target: 'n1', relationship: 'publishes events' }]);
   });
 });

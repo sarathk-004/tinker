@@ -206,7 +206,7 @@ export function reviewArchitecture(nodes: readonly ReviewNode[], edges: readonly
   }
 
   // 2. No single entrance for clients.
-  const direct = clients.flatMap((c) => (ix.out.get(c.id) ?? []).filter((t) => kindOf(t) === 'SERVICE').map((t) => [c.id, t] as const));
+  const direct = clients.flatMap((c) => (ix.out.get(c.id) ?? []).filter((t) => ['service', 'function', 'worker', 'workflow'].includes(archTypeOf({ name: ix.byId.get(t)!.name, kind: ix.byId.get(t)!.kind, technology: ix.byId.get(t)!.technology, icon: ix.byId.get(t)!.icon }))).map((t) => [c.id, t] as const));
   if (direct.length > 0 && gateways.length === 0) {
     const [c, t] = direct[0]!;
     add({
@@ -418,7 +418,7 @@ export function reviewArchitecture(nodes: readonly ReviewNode[], edges: readonly
   // 14. A service that calls several others itself, with no queue anywhere.
   if (queues.length === 0) {
     for (const s of services) {
-      const targets = (ix.out.get(s.id) ?? []).filter((id) => kindOf(id) === 'SERVICE');
+      const targets = (ix.out.get(s.id) ?? []).filter((id) => ['service', 'function', 'worker'].includes(archTypeOf({ name: ix.byId.get(id)!.name, kind: ix.byId.get(id)!.kind, technology: ix.byId.get(id)!.technology, icon: ix.byId.get(id)!.icon })));
       if (targets.length >= 3) {
         add({
           rule: 'synchronous-fan-out',
@@ -596,25 +596,7 @@ export function reviewDiagram(graph: ReviewGraph, requirements: readonly Require
     links.map((e) => ({ id: e.id, source: e.source, target: e.target })),
     requirements,
   );
-  const name = new Map(nodes.map((n) => [n.id, n.name]));
-  return [...connectionFindings(nodes, links), ...requirementFindings(requirements, checks), ...reviewArchitecture(nodes, links)].map((f) => (f.prompt || !f.action ? f : { ...f, prompt: promptForAction(f.action, name) }));
-}
-
-/** The request that does what a finding's one-click fix does, in words the command parser understands (so it works without a model). */
-function promptForAction(action: FixAction, name: Map<string, string>): string | undefined {
-  const n = (id: string) => name.get(id) ?? 'a component';
-  switch (action.type) {
-    case 'addAfter':
-      return `Connect ${n(action.from)} to ${action.component.label}`;
-    case 'insertBetween':
-      return `Put ${action.component.label} between ${n(action.source)} and ${n(action.target)}`;
-    case 'add':
-      return `Add ${action.component.label}`;
-    case 'addWired': {
-      const caller = action.callers[0];
-      return caller ? `Connect ${n(caller)} to ${action.component.label}` : `Add ${action.component.label}`;
-    }
-    case 'disconnect':
-      return undefined;
-  }
+  // Every finding is fixed by asking for it by its title: tinker finds the finding again and applies its own fix. (Names inside a request can be
+  // ambiguous when components are named alike; the finding is not.) Requirements keep their own request.
+  return [...connectionFindings(nodes, links), ...requirementFindings(requirements, checks), ...reviewArchitecture(nodes, links)].map((f) => (f.rule === 'requirement' ? f : { ...f, prompt: `Fix this issue in the diagram: ${f.title}` }));
 }

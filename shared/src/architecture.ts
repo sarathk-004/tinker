@@ -102,6 +102,10 @@ const T = {
 export function archTypeOf(n: ArchNode): ArchType {
   const text = `${n.name} ${n.technology ?? ''} ${n.icon ?? ''}`;
   const has = (r: RegExp) => r.test(text);
+  // A component drawn as a service and named like one ("Notification Service", "Search Service") is a service: the words in its name
+  // do not make it a topic or a search index. Only its technology or icon can say it is a data store or a queue.
+  const serviceByName = (n.kind === 'SERVICE' || n.kind === 'GENERIC') && /\b(?:service|api|server|app|application|backend|handler|manager|controller|microservice)\b/i.test(n.name);
+  const hasData = (r: RegExp) => r.test(serviceByName ? `${n.technology ?? ''} ${n.icon ?? ''}` : text);
   if (n.kind === 'CLIENT') return 'client';
   // Infrastructure that sits in front of services, most specific first.
   if (has(T.dns)) return 'dns';
@@ -115,6 +119,8 @@ export function archTypeOf(n: ArchNode): ArchType {
   if (has(T.auth) && n.kind !== 'DATABASE') return 'auth';
   if (has(T.workflow)) return 'workflow';
   if (n.kind === 'EXTERNAL' || has(T.external)) return 'external';
+  // A component whose name ends in worker, consumer or processor is one, whatever data store its name mentions ("RabbitMQ Worker").
+  if ((n.kind === 'SERVICE' || n.kind === 'GENERIC') && /(?:worker|consumer|processor)s?$/i.test(n.name.trim())) return 'worker';
   // A worker or consumer is a worker even when it was drawn with the queue shape ("Queue Worker").
   if (n.kind === 'QUEUE' && /\b(?:worker|consumer|processor)s?\b/i.test(`${n.name} ${n.technology ?? ''}`) && !/\b(?:sqs|sns|kinesis|kafka|rabbitmq|eventbridge|pub\/?sub|service bus)\b/i.test(`${n.technology ?? ''} ${n.icon ?? ''}`)) return 'worker';
   // Data and messaging: the kind is trusted, the name refines it.
@@ -122,15 +128,15 @@ export function archTypeOf(n: ArchNode): ArchType {
   if (n.kind === 'QUEUE') return has(T.stream) ? 'stream' : has(T.topic) ? 'topic' : 'queue';
   if (n.kind === 'STORAGE') return 'objectstore';
   if (n.kind === 'DATABASE') return has(T.warehouse) ? 'warehouse' : has(T.search) ? 'search' : has(T.nosql) ? 'nosql' : 'sql';
-  if (has(T.cache)) return 'cache';
-  if (has(T.stream)) return 'stream';
-  if (has(T.topic)) return 'topic';
-  if (has(T.queue)) return 'queue';
-  if (has(T.objectstore)) return 'objectstore';
-  if (has(T.warehouse)) return 'warehouse';
-  if (has(T.nosql)) return 'nosql';
-  if (has(T.sql)) return 'sql';
-  if (has(T.search)) return 'search';
+  if (hasData(T.cache)) return 'cache';
+  if (hasData(T.stream)) return 'stream';
+  if (hasData(T.topic)) return 'topic';
+  if (hasData(T.queue)) return 'queue';
+  if (hasData(T.objectstore)) return 'objectstore';
+  if (hasData(T.warehouse)) return 'warehouse';
+  if (hasData(T.nosql)) return 'nosql';
+  if (hasData(T.sql)) return 'sql';
+  if (hasData(T.search)) return 'search';
   if (has(T.worker)) return 'worker';
   if (has(T.fn)) return 'function';
   if (n.kind === 'GATEWAY') return 'apigateway';

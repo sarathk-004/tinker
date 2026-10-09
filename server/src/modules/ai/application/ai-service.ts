@@ -159,7 +159,7 @@ export async function executeAiCommand(deps: AiDeps, actor: Actor, diagramId: st
 
       const history = request.conversationId ? await recentTurns(deps.pool, request.conversationId, HISTORY_TURNS) : [];
       const requirements = await loadRequirements(deps.pool, diagramId);
-      const interpretation = await interpretRequest({ doc, text, history, requirements, resolveProvider: async () => (await deps.ai.access.providersFor(actor.userId)).provider,
+      const interpretation = await interpretRequest({ doc, text, history, requirements, fallbackOnFailure: true, resolveProvider: async () => (await deps.ai.access.providersFor(actor.userId)).provider,
         deadlineMs: deps.ai.deadlineMs,
         beforeProvider: async () => {
           deps.ai.limiter.check(actor.userId);

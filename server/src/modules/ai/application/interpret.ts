@@ -7,6 +7,7 @@ import { requirementsForPrompt } from '../domain/requirements.ts';
 import { MODEL_RESPONSE_JSON_SCHEMA, dropOverlongOptionalFields, modelOutputSchema } from '../domain/model-output.ts';
 import type { PlanStep } from '../domain/plan.ts';
 import { ProviderError, type InterpretationProvider } from '../providers/types.ts';
+import { fallbackFor, guardModelResult } from './fallback.ts';
 import { runProvider } from './provider-call.ts';
 import { parseCommand } from './parser.ts';
 import { SYSTEM_INSTRUCTION, buildPrompt, type HistoryTurn } from './prompt.ts';
@@ -30,6 +31,8 @@ export interface InterpretInput {
   provider?: InterpretationProvider;
   /** Looks up the provider for THIS person (their own key, or the server's). Only called when the parser had no answer. */
   resolveProvider?: () => Promise<InterpretationProvider>;
+  /** When the model fails, answer with what the rules can do (and options) instead of throwing. The service turns this on. */
+  fallbackOnFailure?: boolean;
   /** Total wall-clock budget for this interpretation INCLUDING every provider retry (decision D07). */
   deadlineMs: number;
   now?: () => number;
@@ -59,6 +62,16 @@ export async function interpretRequest(input: InterpretInput): Promise<Interpret
   if (parsed.kind === 'clarify') return { kind: 'clarify', source: 'PARSER', question: parsed.question, options: parsed.options };
   if (parsed.kind === 'propose') return { kind: 'propose', source: 'PARSER', question: parsed.question, steps: parsed.steps };
 
+  try {
+    return guardModelResult(input.doc, await askModel(input), input.requirements ?? []) as Interpretation;
+  } catch (error) {
+    // Never a dead end: when the model cannot answer, the rules do what they can and offer the rest (a disabled model still reports itself).
+    if (input.fallbackOnFailure && error instanceof ProviderError && error.kind !== 'disabled') return fallbackFor(input.doc, input.text, input.requirements ?? []) as Interpretation;
+    throw error;
+  }
+}
+
+async function askModel(input: InterpretInput): Promise<Interpretation> {
   const provider = input.resolveProvider ? await input.resolveProvider() : input.provider;
   if (!provider || !provider.available) throw new ProviderError('disabled', 'AI commands are not available for this account right now.');
 

@@ -128,7 +128,7 @@ describe('model path: provider output is untrusted and validated before anything
     );
   });
 
-  it('A19: malformed output / unknown command / RESET -> 502, nothing changes, the key stays retryable', async () => {
+  it('A19: malformed output / unknown command / RESET -> a rules-based answer (never a dead end); nothing changes', async () => {
     const bad = [
       { outcome: 'COMMANDS', commands: [{ type: 'DROP_TABLE' }] },
       { outcome: 'COMMANDS', commands: [{ type: 'RESET' }] },
@@ -140,14 +140,12 @@ describe('model path: provider output is untrusted and validated before anything
       await withProvider([{ output }], async (h, provider) => {
         const user = await h.newUser('a19');
         const d = await seed(h, user);
-        const k = key();
-        const res = await aiCmd(h, user, d.id, d.version, VAGUE, { key: k });
-        expect(res.status, JSON.stringify(output)).toBe(502);
-        expect(res.body.error.code).toBe('AI_PROVIDER_ERROR');
-        expect(res.body.error.message).toBe("Couldn't interpret that command. Your diagram hasn't changed.");
+        const res = await aiCmd(h, user, d.id, d.version, VAGUE, { key: key() });
+        expect(res.status, JSON.stringify(output)).toBe(200);
+        expect(res.body).toMatchObject({ status: 'CLARIFICATION', source: 'PARSER' });
+        expect(res.body.question).toMatch(/AI could not answer just now/);
         expect(provider.calls).toHaveLength(2); // one upstream retry within the deadline
-        expect(await stats(h, d.id)).toMatchObject({ version: d.version, ai_revisions: 0, ai_executions: 0, messages: 0 });
-        expect((await requestRow(h, k))?.status).toBe('RETRYABLE_FAILED');
+        expect(await stats(h, d.id)).toMatchObject({ version: d.version, ai_revisions: 0, ai_executions: 0 });
       });
     }
   });
@@ -215,73 +213,45 @@ describe('A20 deadline, cancellation and bounded retries', () => {
     }
   }
 
-  it('a provider slower than the total deadline -> 504 promptly, no mutation, and the late answer is ignored', async () => {
+  it('a provider slower than the total deadline -> a prompt rules-based answer, no mutation, and the late answer is ignored', async () => {
     await withProvider([{ output: plan({ type: 'ADD_NODE', name: 'Late' }), delayMs: 1500, ignoreAbort: true }], async (h, provider) => {
       const user = await h.newUser('slow');
       const d = await seed(h, user);
-      const k = key();
       const started = Date.now();
-      const res = await aiCmd(h, user, d.id, d.version, VAGUE, { key: k });
-      expect(res.status).toBe(504);
-      expect(res.body.error.code).toBe('AI_TIMEOUT');
+      const res = await aiCmd(h, user, d.id, d.version, VAGUE, { key: key() });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ status: 'CLARIFICATION', source: 'PARSER' });
       expect(Date.now() - started).toBeLessThan(1200);
       await new Promise((r) => setTimeout(r, 1700)); // the provider now "answers"
-      expect(await stats(h, d.id)).toMatchObject({ version: d.version, ai_revisions: 0, messages: 0 });
+      expect(await stats(h, d.id)).toMatchObject({ version: d.version, ai_revisions: 0 });
       expect((await call(h, user, 'GET', `/v1/diagrams/${d.id}`)).body.graph.nodes).toHaveLength(2);
       expect(provider.calls).toHaveLength(1);
-      expect(await requestRow(h, k)).toMatchObject({ status: 'RETRYABLE_FAILED', attempt_count: 1 });
     });
   });
 
-  it('after a timeout the SAME key may be retried; success is then stored and replayed without another provider call', async () => {
-    await withProvider(
-      (_req, call) => (call === 0 ? { output: plan({ type: 'ADD_NODE', name: 'Redis' }), delayMs: 1500, ignoreAbort: true } : { output: plan({ type: 'ADD_NODE', name: 'Redis' }) }),
-      async (h, provider) => {
-        const user = await h.newUser('retry');
-        const d = await seed(h, user);
-        const k = key();
-        expect((await aiCmd(h, user, d.id, d.version, VAGUE, { key: k })).status).toBe(504);
-        const second = await aiCmd(h, user, d.id, d.version, VAGUE, { key: k });
-        expect(second.status).toBe(200);
-        expect(await requestRow(h, k)).toMatchObject({ status: 'SUCCEEDED', attempt_count: 2 });
-        const third = await aiCmd(h, user, d.id, d.version, VAGUE, { key: k });
-        expect(third.status).toBe(200);
-        expect(third.body.replayed).toBe(true);
-        expect(third.headers['idempotent-replayed']).toBe('true');
-        expect(provider.calls).toHaveLength(2);
-        expect(await stats(h, d.id)).toMatchObject({ version: d.version + 1, ai_revisions: 1, messages: 2 });
-      },
-    );
-  });
-
-  it('retries are bounded: after the last attempt the answer is "unavailable" and the provider is not called again', async () => {
+  it('the answer given when the model failed is stored: the same key replays it without another provider call', async () => {
     await withProvider([{ error: new ProviderError('timeout', 'slow') }], async (h, provider) => {
-      const user = await h.newUser('bounded');
+      const user = await h.newUser('replay');
       const d = await seed(h, user);
       const k = key();
-      for (let attempt = 1; attempt <= 3; attempt++) expect((await aiCmd(h, user, d.id, d.version, VAGUE, { key: k })).status, `attempt ${attempt}`).toBe(504);
-      const final = await aiCmd(h, user, d.id, d.version, VAGUE, { key: k });
-      expect(final.status).toBe(503);
-      expect(final.body.error.code).toBe('AI_UNAVAILABLE');
-      expect(provider.calls).toHaveLength(3);
-      expect((await stats(h, d.id)).version).toBe(d.version);
+      const first = await aiCmd(h, user, d.id, d.version, VAGUE, { key: k });
+      expect(first.status).toBe(200);
+      const calls = provider.calls.length;
+      const second = await aiCmd(h, user, d.id, d.version, VAGUE, { key: k });
+      expect(second.status).toBe(200);
+      expect(second.body.replayed).toBe(true);
+      expect(provider.calls).toHaveLength(calls);
     });
   });
 
-  it('provider unavailable / rate limited / rejected map to the contract errors and never mutate', async () => {
-    const cases: Array<[ProviderError, number, string]> = [
-      [new ProviderError('unavailable', 'x'), 502, 'AI_PROVIDER_ERROR'],
-      [new ProviderError('rate_limited', 'x'), 503, 'AI_UNAVAILABLE'],
-      [new ProviderError('rejected', 'x'), 502, 'AI_PROVIDER_ERROR'],
-      [new ProviderError('auth', 'x'), 503, 'AI_UNAVAILABLE'],
-    ];
-    for (const [error, status, code] of cases) {
-      await withProvider([{ error }], async (h) => {
+  it('every provider failure (unavailable, rate limited, rejected, key refused, timeout) still gets an answer and never mutates', async () => {
+    for (const kind of ['unavailable', 'rate_limited', 'rejected', 'auth', 'timeout', 'bad_output'] as const) {
+      await withProvider([{ error: new ProviderError(kind, 'x') }], async (h) => {
         const user = await h.newUser('map');
         const d = await seed(h, user);
         const res = await aiCmd(h, user, d.id, d.version, VAGUE);
-        expect([res.status, res.body.error.code], error.kind).toEqual([status, code]);
-        expect(await stats(h, d.id)).toMatchObject({ version: d.version, ai_revisions: 0, messages: 0 });
+        expect([res.status, res.body.status, res.body.source], kind).toEqual([200, 'CLARIFICATION', 'PARSER']);
+        expect(await stats(h, d.id)).toMatchObject({ version: d.version, ai_revisions: 0 });
       });
     }
   });
