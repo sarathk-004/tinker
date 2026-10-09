@@ -169,7 +169,7 @@ export function suggestWiring(doc: DiagramDoc): WiringResult {
   // 4. Sign-in: the API gateway authorizes requests; without one, clients sign in with the provider directly.
   for (const a of auths) {
     if (gateways[0]) link(gateways[0], a, 'authorizes requests');
-    else for (const c of clients) link(c, a, 'signs in');
+    else if (clients.map((c) => link(c, a, 'signs in')).some(Boolean)) notes.push(`There is no API gateway, so the clients sign in with ${a.name} directly. With a gateway in front of the services, the gateway would authorize requests with ${a.name}.`);
   }
 
   // 5. Services use the data stores: one store serves them all; several are matched by name, then purpose, then shared out (and said so).
@@ -213,6 +213,14 @@ export function suggestWiring(doc: DiagramDoc): WiringResult {
 
   const unplaced = nodes.filter((n) => !touched.has(n.id)).map((n) => n.name);
   return { edges: out, unplaced, guessed: [...new Set(guessed)], notes };
+}
+
+/** Where one component belongs: the connections of the whole layout that involve it (so the answer is always consistent with "connect everything"). */
+export function suggestWiringFor(doc: DiagramDoc, nodeId: string): WiringResult {
+  const all = suggestWiring(doc);
+  const mine = all.edges.filter((e) => e.source === nodeId || e.target === nodeId);
+  const name = doc.graph.nodes.find((n) => n.id === nodeId)?.name;
+  return { ...all, edges: mine, unplaced: all.unplaced.filter((n) => n === name), guessed: all.guessed.filter((g) => name !== undefined && g.startsWith(name)) };
 }
 
 /** One sentence about the pattern that was used, for the reply. */

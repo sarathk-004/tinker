@@ -24,6 +24,7 @@ STEPS (at most ${MAX_PLAN_STEPS}), field by field
 - DISCONNECT: edge (preferred), or source and target.
 - INSERT_BETWEEN: source, target, name (the new component, REQUIRED), optional kind, technology, edge (when there are several connections between source and target).
 - When <requirements> are given, they are what the design must satisfy: prefer steps that satisfy open ones, and never remove a component a requirement depends on unless asked.
+- Never ask where something should go when the rules below tell you: connect it the usual way and say so. Ask only when nothing fits.
 - Only draw connections that are normal. Requests travel client -> DNS -> CDN -> firewall -> API gateway -> load balancer -> services; DNS, a CDN, a firewall and a load balancer never call services, caches or databases themselves; clients never reach databases or caches; databases, caches and storage only receive requests; services call caches, databases, queues, other services and third parties; queues deliver to workers. A CDN's origin is a load balancer, API gateway or storage, not a service.
 - kind is one of: ${NODE_KINDS.join(', ')}.
 - Include EVERY step the request needs: when you add components, also add the CONNECT steps that wire them to the diagram (use "as" aliases for the new ones). Otherwise use the fewest steps and never repeat a step. A request to place one component between two others is ONE INSERT_BETWEEN step.

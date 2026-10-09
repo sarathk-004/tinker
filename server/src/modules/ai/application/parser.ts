@@ -3,7 +3,8 @@ import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type AliasMap, type PlanStep } from '../domain/plan.ts';
 import type { Requirement } from '@tinker/shared';
 import { proposeRequirementFixes, reportRequirements } from '../domain/requirements.ts';
-import { WIRING_EXPLANATION, suggestWiring } from '../domain/wiring.ts';
+import { archTypeOf, TYPE_LABEL } from '@tinker/shared';
+import { WIRING_EXPLANATION, suggestWiring, suggestWiringFor } from '../domain/wiring.ts';
 
 /**
  * Deterministic parser: the fast path for plain commands ("put Redis between Orders and PostgreSQL"). It never calls a model.
@@ -318,6 +319,15 @@ export function parseCommand(doc: DiagramDoc, input: string, context: ParseConte
     return { kind: 'steps', steps: [{ type: 'DISCONNECT', edge: edgeAlias(all[0]!.id) }] };
   }
 
+  // --- place one component: "place the connection of Cognito rightly", "connect Cognito properly", "wire up the database" ---
+  const placeOne =
+    /^(?:connect|link|wire|attach|hook up|place|put|position|fix|correct|set up|arrange|sort out)\s+(?:up\s+)?(?:the\s+)?(?:connections?|links?|wiring|arrows?|placement)?\s*(?:of|for)?\s*(?:the\s+)?(.+?)\s*,?\s*(?:rightly|properly|correctly|logically|sensibly|appropriately|in the right (?:place|way|spot)|the right way|where it (?:belongs|goes))$/i.exec(text) ??
+    /^(?:connect|wire|link|hook up)\s+(?:up\s+)?(?:the\s+)?(.+)$/i.exec(text);
+  if (placeOne && !/\b(?:and|to|with|from|between|into|onto)\b|,|->|→/i.test(placeOne[1]!)) {
+    const target = resolveRef(doc, aliases, placeOne[1]!);
+    if (target.ok) return placeComponent(doc, aliases, target.alias, target.name);
+  }
+
   // --- connect ---
   const connect =
     /^(?:connect|link|wire|join)\s+(.+?)\s+(?:to|with|and|->|→)\s+(.+)$/i.exec(text) ??
@@ -410,4 +420,26 @@ function wireEverything(doc: DiagramDoc, aliases: AliasMap): ParseResult {
   if (result.unplaced.length > 0) notes.push(`Not connected: ${result.unplaced.slice(0, 4).join(', ')}.`);
   notes.push(...result.notes);
   return { kind: 'steps', steps, note: notes.join(' ') };
+}
+
+/** Connect one existing component where it belongs, by the architecture model. Only adds connections. */
+function placeComponent(doc: DiagramDoc, aliases: AliasMap, alias: string, name: string): ParseResult {
+  const id = aliases.aliasToNode.get(alias)!;
+  const node = doc.graph.nodes.find((n) => n.id === id)!;
+  const result = suggestWiringFor(doc, id);
+  if (result.edges.length === 0) {
+    const has = doc.graph.edges.some((e) => e.sourceNodeId === id || e.targetNodeId === id);
+    const type = TYPE_LABEL[archTypeOf({ name: node.name, kind: node.kind, technology: node.technology, icon: typeof node.metadata['icon'] === 'string' ? (node.metadata['icon'] as string) : null })];
+    return {
+      kind: 'clarify',
+      question: has
+        ? `${name} is already connected the usual way for ${type}. If you want something else, tell me exactly, for example "connect ${name} to Orders".`
+        : `I cannot find a normal place for ${name} (${type}) among these components: nothing here usually connects to it. Tell me what it should connect to, for example "connect ${name} to Orders".`,
+      options: [],
+    };
+  }
+  const steps: PlanStep[] = result.edges.map((e) => ({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship }));
+  const notes = [...result.notes];
+  if (result.guessed.length > 0) notes.push(`Where the names did not say, I paired ${result.guessed.slice(0, 2).join('; ')}. Check that.`);
+  return { kind: 'steps', steps, ...(notes.length > 0 ? { note: notes.join(' ') } : {}) };
 }

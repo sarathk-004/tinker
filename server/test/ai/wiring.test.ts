@@ -171,6 +171,50 @@ describe('the diagram from the screenshot: no connection a reviewer would call w
   });
 });
 
+describe('placing one component: "place the connection of AWS Cognito rightly"', () => {
+  const doc = () =>
+    mkDoc([
+      ['Web Client', 'CLIENT'],
+      ['CloudFront CDN', 'GATEWAY', 'Amazon CloudFront'],
+      ['AWS Cognito', 'SERVICE', 'AWS Cognito (Auth)'],
+      ['Route 53 DNS', 'GATEWAY', 'Amazon Route 53'],
+      ['Network Load Balancer', 'GATEWAY', 'Elastic Load Balancing'],
+      ['Payment Service', 'SERVICE', 'Payments'],
+    ]);
+  const phrasings = ['Place the connection of AWS cognito rightly', 'connect AWS Cognito properly', 'wire cognito correctly', 'connect cognito', 'Please place AWS Cognito in the right place', 'fix the connection of cognito logically'];
+  it.each(phrasings)('"%s" connects it the usual way, without asking', (text) => {
+    const r = parseCommand(doc(), text);
+    expect(r.kind, text).toBe('steps');
+    if (r.kind === 'steps') {
+      expect(r.steps).toHaveLength(1);
+      expect(r.steps[0]).toMatchObject({ type: 'CONNECT', source: 'n1', target: 'n3', relationship: 'signs in' }); // Web Client signs in with Cognito
+      expect(r.note).toContain('no API gateway');
+    }
+  });
+
+  it('with an API gateway in the diagram, the gateway authorizes requests with it', () => {
+    const d = mkDoc([['Web Client', 'CLIENT'], ['API Gateway', 'GATEWAY', 'Amazon API Gateway'], ['AWS Cognito', 'SERVICE', 'AWS Cognito (Auth)']]);
+    const r = parseCommand(d, 'connect cognito properly');
+    expect(r).toMatchObject({ kind: 'steps', steps: [{ type: 'CONNECT', source: 'n2', target: 'n3', relationship: 'authorizes requests' }] });
+  });
+
+  it('says why when there is nowhere normal to put it, instead of asking a vague question', () => {
+    const r = parseCommand(mkDoc([['Orders Service'], ['Mystery Box', 'GENERIC']]), 'connect Mystery Box properly');
+    expect(r.kind).toBe('clarify');
+    if (r.kind === 'clarify') expect(r.question).toContain('cannot find a normal place');
+    const already = mkDoc([['Web Client', 'CLIENT'], ['AWS Cognito', 'SERVICE', 'AWS Cognito (Auth)']], [['Web Client', 'AWS Cognito']]);
+    const r2 = parseCommand(already, 'connect cognito properly');
+    expect(r2.kind).toBe('clarify');
+    if (r2.kind === 'clarify') expect(r2.question).toContain('already connected');
+  });
+
+  it('still leaves pairs and "everything" to their own rules', () => {
+    expect(parseCommand(doc(), 'connect Web Client to AWS Cognito')).toMatchObject({ kind: 'steps', steps: [{ type: 'CONNECT', source: 'n1', target: 'n3' }] });
+    const r = parseCommand(doc(), 'connect everything properly');
+    expect(r.kind === 'steps' && r.steps.length).toBeGreaterThan(1);
+  });
+});
+
 describe('through the API: components added by hand, no connections, then "connect them logically"', () => {
   let h: Harness;
   const provider = createFakeProvider([{ error: new ProviderError('unavailable', 'the model must not be needed') }]);
