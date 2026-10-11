@@ -57,3 +57,32 @@ describe('where a connection comes from', () => {
     expect(text).toContain('1->2');
   });
 });
+
+describe('the rules are advice, never a veto', () => {
+  const wrongDoc = () => makeDoc([{ name: 'Web Client', kind: 'CLIENT', technology: null }, { name: 'PostgreSQL', kind: 'DATABASE', technology: 'PostgreSQL' }], [[0, 1]]);
+
+  it('a connection the person keeps is not raised again, by the advisor or by tinker', async () => {
+    const { reviewDiagram, edgeAcceptedOf } = await import('@tinker/shared');
+    const { badConnections } = await import('../../src/modules/ai/domain/connection-fixes.ts');
+    const d = wrongDoc();
+    expect(reviewDiagram(d.graph, []).some((f) => f.rule === 'connection')).toBe(true);
+    expect(badConnections(d)).toHaveLength(1);
+    const kept = applyCommand(d, { type: 'UPDATE_EDGE', edgeId: d.graph.edges[0]!.id, accepted: true }, () => randomUUID());
+    expect(kept.ok).toBe(true);
+    if (!kept.ok) return;
+    expect(edgeAcceptedOf(kept.value.graph.edges[0]!.metadata)).toBe(true);
+    expect(reviewDiagram(kept.value.graph, []).some((f) => f.rule === 'connection')).toBe(false);
+    expect(badConnections(kept.value)).toHaveLength(0);
+    // and it can be taken back
+    const undone = applyCommand(kept.value, { type: 'UPDATE_EDGE', edgeId: d.graph.edges[0]!.id, accepted: false }, () => randomUUID());
+    expect(undone.ok && reviewDiagram(undone.value.graph, []).some((f) => f.rule === 'connection')).toBe(true);
+  });
+
+  it('a direct service integration is unusual, not wrong', async () => {
+    const { archTypeOf, judgeConnection } = await import('@tinker/shared');
+    const gw = archTypeOf({ name: 'API Gateway', kind: 'GATEWAY', technology: 'Amazon API Gateway' });
+    const ddb = archTypeOf({ name: 'DynamoDB', kind: 'DATABASE', technology: 'DynamoDB' });
+    expect(judgeConnection(gw, ddb).level).toBe('discouraged');
+    expect(judgeConnection(gw, archTypeOf({ name: 'Amazon S3', kind: 'STORAGE', technology: 'Amazon S3' })).level).toBe('discouraged');
+  });
+});

@@ -11,6 +11,7 @@
     "check:byok": "tsx --env-file-if-exists=../.env scripts/check-byok.ts",
     "check:production": "tsx scripts/check-production-mode.ts",
     "reset:ai-usage": "tsx --env-file-if-exists=../.env scripts/reset-ai-usage.ts",
+    "record:repo": "tsx --env-file-if-exists=../.env scripts/record-repo.ts",
     "rotate:ai-keys": "tsx --env-file-if-exists=../.env scripts/rotate-ai-keys.ts",
     "smoke:api": "tsx scripts/smoke-api.ts",
     "bench:api": "tsx scripts/bench-api.ts",

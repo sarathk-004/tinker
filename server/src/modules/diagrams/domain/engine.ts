@@ -173,6 +173,8 @@ function updateEdge(doc: DiagramDoc, c: Cmd<'UPDATE_EDGE'>): DomainResult<Diagra
     delete metadata['basis'];
     delete metadata['evidence'];
   } else if (c.basis !== undefined) metadata['basis'] = c.basis;
+  if (c.accepted === true) metadata['accepted'] = true;
+  else if (c.accepted === false) delete metadata['accepted'];
   const next: GraphEdge = { ...base, ...(relationship !== undefined ? { relationship } : {}), metadata };
   if (doc.graph.edges.some((e) => e.id !== c.edgeId && edgeKey(e) === edgeKey(next))) {
     return fail('DUPLICATE_EDGE', 'These nodes are already connected with the same text.', { edgeId: c.edgeId });

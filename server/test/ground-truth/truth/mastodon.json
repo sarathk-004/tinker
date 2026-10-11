@@ -1,0 +1,15 @@
+{
+  "snapshot": "mastodon__mastodon",
+  "source": "Mastodon documented architecture: the Rails web app, the streaming API and the Sidekiq workers all use PostgreSQL and Redis.",
+  "mustHave": ["Web Service", "Streaming Service", "Sidekiq Worker", "PostgreSQL Database", "Redis Cache"],
+  "mustNotHave": ["API Gateway", "Job Queue"],
+  "edges": [
+    ["Web Service", "PostgreSQL Database"], ["Web Service", "Redis Cache"],
+    ["Streaming Service", "PostgreSQL Database"], ["Streaming Service", "Redis Cache"],
+    ["Sidekiq Worker", "PostgreSQL Database"], ["Sidekiq Worker", "Redis Cache"]
+  ],
+  "allowed": [],
+  "allowTo": ["Monitoring"],
+  "notTrue": [["Streaming Service", "Sidekiq Worker"], ["Redis Cache", "PostgreSQL Database"]],
+  "minRecall": 1
+}

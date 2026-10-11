@@ -1,0 +1,16 @@
+{
+  "snapshot": "microservices-demo__microservices-demo",
+  "source": "The Sock Shop architecture documentation: the front end calls catalogue, carts, orders and user; orders calls carts, payment, shipping and user; shipping publishes to RabbitMQ and the queue master consumes it; catalogue, carts, orders and user each have their own database. Service-to-service addresses are resolved by DNS names in the code, not written in the deployment files, so the files read here show almost none of it: this repository is the recorded limit of reading configuration alone.",
+  "mustHave": ["Front End Service", "Catalogue Service", "Carts Service", "Orders Service", "Payment Service", "Shipping Service", "User Service", "RabbitMQ"],
+  "mustNotHave": ["Authentication", "API Gateway"],
+  "edges": [
+    ["Front End Service", "Catalogue Service"], ["Front End Service", "Carts Service"], ["Front End Service", "Orders Service"], ["Front End Service", "User Service"],
+    ["Orders Service", "Carts Service"], ["Orders Service", "Payment Service"], ["Orders Service", "Shipping Service"], ["Orders Service", "User Service"],
+    ["Shipping Service", "RabbitMQ"], ["Queue Master Worker", "RabbitMQ"],
+    ["Catalogue Service", "Catalogue Database"], ["Carts Service", "Carts Database"], ["Orders Service", "Orders Database"], ["User Service", "User Database"]
+  ],
+  "allowed": [],
+  "allowTo": ["Monitoring"],
+  "notTrue": [["Front End Service", "Carts Database"], ["Catalogue Service", "User Database"], ["Payment Service", "RabbitMQ"]],
+  "minRecall": 0.05
+}

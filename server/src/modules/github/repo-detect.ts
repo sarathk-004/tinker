@@ -41,13 +41,13 @@ const EXTERNAL_RULES: Rule[] = [
   { re: /\b(?:twilio)\b/, comp: { key: 'twilio', name: 'Twilio', kind: 'EXTERNAL', technology: 'Twilio' } },
   { re: /\b(?:sendgrid|mailgun|postmark|nodemailer)\b/, comp: { key: 'email', name: 'Email Provider', kind: 'EXTERNAL', technology: 'Email' } },
   { re: /\b(?:openai|anthropic|@google\/genai|google-generativeai)\b/, comp: { key: 'llm', name: 'AI Model API', kind: 'EXTERNAL', technology: 'AI model' } },
-  { re: /\b(?:client-cognito|amazon-cognito|aws_cognito|auth0|firebase-admin|clerk|supabase)\b/, comp: { key: 'auth', name: 'Sign-in Provider', kind: 'SERVICE', technology: 'Auth provider' } },
+  { re: /\b(?:client-cognito|amazon-cognito|aws_cognito|firebase-admin|clerk|supabase)\b|@auth0\/|auth0\.com|"auth0"/, comp: { key: 'auth', name: 'Sign-in Provider', kind: 'SERVICE', technology: 'Auth provider' } },
   { re: /\b(?:sentry|datadog|newrelic|prometheus|client-cloudwatch|opentelemetry)\b/, comp: { key: 'monitor', name: 'Monitoring', kind: 'SERVICE', technology: 'Monitoring' } },
 ];
 
 /** Sign-in: a managed provider, or a library the app uses itself. Either way the system has a sign-in part. */
 const AUTH_RULES: Rule[] = [
-  { re: /\b(?:client-cognito|amazon-cognito|aws_cognito|auth0|firebase-admin|firebase\/auth|clerk|keycloak|okta|supabase\/auth-helpers|supabase-js)\b|@clerk\/|@auth0\//, comp: { key: 'auth', name: 'Sign-in Provider', kind: 'SERVICE', technology: 'Auth provider' } },
+  { re: /\b(?:client-cognito|amazon-cognito|aws_cognito|firebase-admin|firebase\/auth|clerk|keycloak|okta|supabase\/auth-helpers|supabase-js)\b|@clerk\/|@auth0\/|auth0\.com|"auth0"/, comp: { key: 'auth', name: 'Sign-in Provider', kind: 'SERVICE', technology: 'Auth provider' } },
   { re: /\b(?:next-auth|@auth\/core|passport|jsonwebtoken|jose|devise|omniauth|django\.contrib\.auth|django-allauth|flask-login|flask-jwt|spring-security|spring-boot-starter-oauth2|authlib|python-jose|lucia|better-auth)\b/, comp: { key: 'auth', name: 'Authentication', kind: 'SERVICE', technology: 'Auth library' } },
 ];
 
@@ -124,6 +124,8 @@ export interface Detection {
   edges: DetectedEdge[];
   /** Components no file shows a connection for, with the reason, so the person knows what was left out and why. */
   unconnected: string[];
+  /** Containers given the addresses of several services at once by a shared ConfigMap: what they can reach, not what they call. Never drawn. */
+  reachable: Array<{ from: string; count: number; config: string }>;
   /** What was read, for the reply. */
   readFiles: string[];
 }
@@ -134,6 +136,7 @@ export function detectSystem(snap: RepoSnapshot): Detection {
     if (!found.has(c.key) && ![...found.values()].some((f) => f.name === c.name)) found.set(c.key, { ...c, evidence });
   };
   const edges = new Map<string, DetectedEdge>();
+  const reachable: Detection['reachable'] = [];
   const connect = (from: string | undefined, to: string | undefined, evidence: string) => {
     if (!from || !to || from === to || !found.has(from) || !found.has(to)) return;
     const key = `${from}|${to}`;
@@ -148,13 +151,37 @@ export function detectSystem(snap: RepoSnapshot): Detection {
     return NEXT.test(lower) || BACKEND_RULES.some((b) => b.re.test(lower)) || RULES.some((r) => r.re.test(lower));
   };
   // The root manifest of a monorepo (npm workspaces) lists tooling for the whole repository, not what one service uses.
-  const manifests = files.filter(([p, t]) => MANIFEST.test(p) && !(p.split('/').length === 1 && /"workspaces"\s*:/.test(t)));
+  // Manifests of tooling (load generators, tests, scripts) say nothing about the system either.
+  const manifests = files.filter(([p, t]) => MANIFEST.test(p) && !(p.split('/').length === 1 && /"workspaces"\s*:/.test(t)) && !(serviceDirOf(p) !== null && NOT_A_SERVICE.test(serviceDirOf(p)!)));
   const infra = files.filter(([p]) => /\.tf$|serverless\.ya?ml$|template\.ya?ml$/i.test(p));
   const compose = files.filter(([p]) => COMPOSE_FILE.test(p));
   const k8s = files.filter(([p]) => K8S_FILE.test(p) && !COMPOSE_FILE.test(p));
 
-  /** The component an address, a depends_on or a workload name stands for: an infrastructure image, or an application service. */
+  /** The infrastructure an image is (a database, a cache, a queue), or one a service is named as ("accounts-db"). */
   const componentOfImage = (image: string | null) => (image ? INFRA_IMAGES.find((i) => i.re.test(image))?.comp : undefined);
+  const DB_NAME = /(?:^|[-_])(?:db|database)$/i;
+  const infraOf = (name: string, images: readonly (string | null)[]): Omit<DetectedComponent, 'evidence'> | undefined => {
+    const byImage = images.map(componentOfImage).find((c) => !!c);
+    if (byImage) return byImage;
+    if (!DB_NAME.test(name)) return undefined;
+    const hint = `${name} ${images.join(' ')}`.toLowerCase();
+    const known = DATA_RULES.find((r) => r.comp.kind === 'DATABASE' && r.re.test(hint));
+    return known ? known.comp : { key: 'db', name: 'Database', kind: 'DATABASE' };
+  };
+  // Every database, cache or queue a Compose file or Kubernetes manifest runs is its own component (two PostgreSQL databases are two components).
+  const infraInstances = new Map<string, Array<{ name: string; evidence: string; comp: Omit<DetectedComponent, 'evidence'> }>>();
+  const registerInfra = (comp: Omit<DetectedComponent, 'evidence'>, workload: string, evidence: string): string => {
+    const list = infraInstances.get(comp.key) ?? [];
+    if (!list.some((i) => i.name === workload)) list.push({ name: workload, evidence, comp });
+    infraInstances.set(comp.key, list);
+    return `${comp.key}:${slug(workload)}`;
+  };
+  /** The component a dependency stands for: the one instance the repository runs, nothing when several could be meant. */
+  const targetOfDependency = (key: string): string | undefined => {
+    const list = infraInstances.get(key);
+    if (!list) return key;
+    return list.length === 1 ? `${key}:${slug(list[0]!.name)}` : undefined;
+  };
 
   // 1. Services and infrastructure from Compose, remembering which component each Compose service is.
   const composeKey = new Map<string, string>(); // compose service name -> component key
@@ -163,10 +190,9 @@ export function detectSystem(snap: RepoSnapshot): Detection {
     const services = parseCompose(text);
     composeParsed.push({ path, services });
     for (const s of services) {
-      const infraHit = componentOfImage(s.image);
+      const infraHit = infraOf(s.name, [s.image]);
       if (infraHit) {
-        add(infraHit, `found in ${path}: service ${s.name} runs ${s.image}`);
-        composeKey.set(s.name, infraHit.key);
+        composeKey.set(s.name, registerInfra(infraHit, s.name, `found in ${path}: service ${s.name}${s.image ? ` runs ${s.image}` : ''}`));
       } else if (MONITORING_SERVICE.test(s.name) || (s.image && MONITORING_SERVICE.test(s.image))) {
         add({ key: 'monitor', name: 'Monitoring', kind: 'SERVICE', technology: 'Monitoring' }, `found in ${path}: service ${s.name}`);
         composeKey.set(s.name, 'monitor');
@@ -183,10 +209,9 @@ export function detectSystem(snap: RepoSnapshot): Detection {
   const k8sParsed = parseK8s(k8s.map(([path, text]) => ({ path, text })));
   const k8sKey = new Map<string, string>(); // workload name -> component key
   for (const w of k8sParsed.workloads) {
-    const infraHit = w.images.map(componentOfImage).find((c) => !!c);
+    const infraHit = infraOf(w.name, w.images);
     if (infraHit) {
-      add(infraHit, `found in ${w.path}: ${w.kind} ${w.name} runs ${w.images[0]}`);
-      k8sKey.set(w.name, infraHit.key);
+      k8sKey.set(w.name, registerInfra(infraHit, w.name, `found in ${w.path}: ${w.kind} ${w.name}${w.images[0] ? ` runs ${w.images[0]}` : ''}`));
     } else if (MONITORING_SERVICE.test(w.name)) {
       add({ key: 'monitor', name: 'Monitoring', kind: 'SERVICE', technology: 'Monitoring' }, `found in ${w.path}: ${w.kind} ${w.name}`);
       k8sKey.set(w.name, 'monitor');
@@ -194,6 +219,15 @@ export function detectSystem(snap: RepoSnapshot): Detection {
       const key = `svc:${slug(w.name)}`;
       add({ key, name: serviceName(w.name), kind: 'SERVICE' }, `found in ${w.path}: ${w.kind} ${w.name}`);
       k8sKey.set(w.name, key);
+    }
+  }
+
+  // The components for those instances.
+  for (const [, list] of infraInstances) {
+    for (const i of list) {
+      const noun = i.comp.kind === 'CACHE' ? 'Cache' : i.comp.kind === 'QUEUE' ? 'Queue' : i.comp.kind === 'GATEWAY' ? 'Proxy' : i.comp.kind === 'STORAGE' ? 'Storage' : 'Database';
+      const own = title(i.name.replace(/(?:^|[-_])(?:db|database|cache|redis|queue)$/i, '')).trim();
+      add({ ...i.comp, key: `${i.comp.key}:${slug(i.name)}`, name: list.length === 1 || !own ? i.comp.name : `${own} ${noun}` }, i.evidence);
     }
   }
 
@@ -235,6 +269,7 @@ export function detectSystem(snap: RepoSnapshot): Detection {
   // 4. Data stores, queues, storage, third parties: from dependency and infrastructure files.
   const evidenceText = [...manifests, ...infra].map(([p, t]) => [p, t.toLowerCase()] as const);
   for (const rule of RULES) {
+    if (infraInstances.has(rule.comp.key)) continue; // the repository runs its own: that is the component
     const hit = evidenceText.find(([, t]) => rule.re.test(t));
     if (hit) add(rule.comp, `found in ${hit[0]}: ${rule.re.exec(hit[1])?.[0] ?? 'a dependency'}`);
   }
@@ -245,7 +280,8 @@ export function detectSystem(snap: RepoSnapshot): Detection {
   const jobHit = evidenceText.find(([, t]) => JOB_RE.test(t));
   if (jobHit) {
     const lib = JOB_RE.exec(jobHit[1])?.[0] ?? 'a job library';
-    if (![...found.values()].some((c) => c.kind === 'QUEUE')) add({ key: 'jobs', name: 'Job Queue', kind: 'QUEUE', technology: found.has('redis') ? 'Redis' : 'Job queue' }, `found in ${jobHit[0]}: ${lib}`);
+    // Sidekiq, Bull and Celery keep their jobs in Redis (or a broker the repository already runs): the queue is that component, not a second one.
+    if (![...found.values()].some((c) => c.kind === 'QUEUE' || c.kind === 'CACHE') && !infraInstances.has('redis')) add({ key: 'jobs', name: 'Job Queue', kind: 'QUEUE', technology: found.has('redis') ? 'Redis' : 'Job queue' }, `found in ${jobHit[0]}: ${lib}`);
     if (![...found.values()].some((c) => /worker|sidekiq/i.test(c.name))) add({ key: 'worker', name: 'Background Worker', kind: 'SERVICE', technology: 'Worker' }, `found in ${jobHit[0]}: ${lib}`);
   }
   if (found.has('rabbit') && !compose.some(([, t]) => /rabbitmq/i.test(t)) && !manifests.some(([, t]) => /amqplib|pika|rabbitmq/i.test(t))) found.delete('rabbit'); // matched only "celery"
@@ -274,10 +310,22 @@ export function detectSystem(snap: RepoSnapshot): Detection {
   for (const w of k8sParsed.workloads) workloadOfHost.set(w.name.toLowerCase(), w.name);
   for (const [svc, app] of k8sParsed.services) if (!workloadOfHost.has(svc.toLowerCase()) && app && workloadOfHost.has(app.toLowerCase())) workloadOfHost.set(svc.toLowerCase(), workloadOfHost.get(app.toLowerCase())!);
   for (const w of k8sParsed.workloads) {
-    for (const { key, value } of w.env) {
+    // A whole ConfigMap given to a container (envFrom) shows what the container can see, not what it uses. It counts only when the ConfigMap
+    // points at a single place (a database's own config); a shared bag of many addresses proves nothing about any one of them.
+    const bagTargets = new Map<string, Set<string>>();
+    for (const { value, bag } of w.env) {
+      if (!bag) continue;
+      for (const host of hostsIn(value)) {
+        const t = workloadOfHost.get(host);
+        if (t && t !== w.name) bagTargets.set(bag, (bagTargets.get(bag) ?? new Set()).add(t));
+      }
+    }
+    for (const [bag, targets] of bagTargets) if (targets.size > 1 && k8sKey.has(w.name)) reachable.push({ from: k8sKey.get(w.name)!, count: targets.size, config: bag });
+    for (const { key, value, from, bag } of w.env) {
+      if (bag && (bagTargets.get(bag)?.size ?? 0) > 1) continue;
       for (const host of hostsIn(value)) {
         const target = workloadOfHost.get(host);
-        if (target && target !== w.name) connect(k8sKey.get(w.name), k8sKey.get(target), `${w.path}: ${w.name} sets ${key} to an address of ${host}`);
+        if (target && target !== w.name) connect(k8sKey.get(w.name), k8sKey.get(target), `${w.path}: ${w.name} ${from ? `gets ${key} from ${from}` : `sets ${key}`}, an address of ${host}`);
       }
     }
   }
@@ -297,7 +345,7 @@ export function detectSystem(snap: RepoSnapshot): Detection {
     const lower = text.toLowerCase();
     for (const rule of RULES) {
       const m = rule.re.exec(lower);
-      if (m) connect(owner, rule.comp.key, `${path}: depends on ${m[0]}`);
+      if (m) connect(owner, targetOfDependency(rule.comp.key), `${path}: depends on ${m[0]}`);
     }
     const job = JOB_RE.exec(lower);
     if (job) connect(owner, 'jobs', `${path}: depends on ${job[0]}`);
@@ -311,6 +359,7 @@ export function detectSystem(snap: RepoSnapshot): Detection {
     components,
     edges: list,
     unconnected: components.filter((c) => !touched.has(c.key)).map((c) => c.name),
+    reachable: reachable.filter((r) => kept.has(r.from)).map((r) => ({ from: components.find((c) => c.key === r.from)!.name, count: r.count, config: r.config })),
     readFiles: Object.keys(snap.files),
   };
 }

@@ -56,6 +56,15 @@ const FindingCard: React.FC<{ f: Finding; onDismiss: () => void }> = ({ f, onDis
         <button onClick={() => void askTinker(findingPrompt(f))} title="Send this to tinker and let it fix it" className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-line bg-soft hover:border-ink text-[12px] font-medium text-ink">
           <Sparkles className="w-3.5 h-3.5" /> Ask tinker
         </button>
+        {f.rule === 'connection' && f.action?.type === 'disconnect' && (
+          <button
+            onClick={() => void useDiagramStore.getState().updateEdge((f.action as { edgeId: string }).edgeId, { accepted: true })}
+            title="This is how your system really works: keep it and stop raising it. The rules are advice, not a veto."
+            className="flex items-center gap-1.5 h-7 px-2.5 rounded-lg border border-line bg-soft hover:border-ink text-[12px] font-medium text-ink"
+          >
+            Keep this connection
+          </button>
+        )}
         {f.action && (
           <button
             onClick={async () => {

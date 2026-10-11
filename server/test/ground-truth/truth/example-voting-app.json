@@ -1,0 +1,16 @@
+{
+  "snapshot": "dockersamples__example-voting-app",
+  "source": "The project README architecture diagram: the vote app puts votes in Redis, the worker moves them from Redis to Postgres, the result app reads Postgres.",
+  "mustHave": ["Vote Service", "Result Service", "Worker", "Redis Cache", "PostgreSQL Database"],
+  "mustNotHave": [],
+  "edges": [
+    ["Vote Service", "Redis Cache"],
+    ["Worker", "Redis Cache"],
+    ["Worker", "PostgreSQL Database"],
+    ["Result Service", "PostgreSQL Database"]
+  ],
+  "allowed": [],
+  "allowTo": [],
+  "notTrue": [["Vote Service", "PostgreSQL Database"], ["Result Service", "Redis Cache"], ["Seed Data Service", "PostgreSQL Database"]],
+  "minRecall": 1
+}

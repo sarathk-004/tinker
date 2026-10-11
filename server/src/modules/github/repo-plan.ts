@@ -17,7 +17,7 @@ const list = (xs: string[]) => (xs.length <= 5 ? xs.join(', ') : `${xs.slice(0, 
  * inferred from what the components are: components no file connects are drawn unconnected, and said so.
  */
 export function planFromRepo(doc: DiagramDoc, snap: RepoSnapshot): RepoPlan | null {
-  const { components, edges, unconnected, readFiles } = detectSystem(snap);
+  const { components, edges, unconnected, reachable, readFiles } = detectSystem(snap);
   if (components.length === 0) return null;
 
   const aliases = buildAliases(doc);
@@ -63,6 +63,7 @@ export function planFromRepo(doc: DiagramDoc, snap: RepoSnapshot): RepoPlan | nu
       : 'No file I read shows how these are connected, so I would draw none.',
   );
   if (unconnected.length > 0) parts.push(`Not connected, because no file shows what they connect to: ${list(unconnected)}. I will not guess; connect them yourself, or ask me to "connect the components logically" and I will suggest connections, drawn dashed as guesses until you confirm them.`);
+  if (reachable.length > 0) parts.push(`${list(reachable.map((r) => `${r.from} (${r.count} services)`))} ${reachable.length === 1 ? 'is' : 'are'} given the addresses of several services at once by a shared ConfigMap. That shows what they can reach, not what they call, so I did not draw those.`);
   if (snap.truncated) parts.push('The repository is large, so I only saw part of its file list.');
   parts.push('I did not read the source code itself.');
   return { question: `${parts.join(' ')} Do that?`, steps };

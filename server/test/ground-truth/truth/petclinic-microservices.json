@@ -1,0 +1,28 @@
+{
+  "snapshot": "spring-petclinic__spring-petclinic-microservices",
+  "source": "The project README and its Spring Cloud setup: every service takes its configuration from the config server and registers with the discovery server; customers, visits and vets use the MySQL database; the API gateway routes to customers, visits, vets and the GenAI service; the GenAI service calls OpenAI and the vets service. Routing and tool calls live in configuration repositories and code, which the files read here do not show.",
+  "mustHave": ["Config Server", "Discovery Server", "Customers Service", "Visits Service", "Vets Service", "API Gateway", "MySQL Database"],
+  "mustNotHave": ["Authentication", "Redis Cache"],
+  "edges": [
+    ["Discovery Server", "Config Server"],
+    ["Customers Service", "Config Server"], ["Customers Service", "Discovery Server"],
+    ["Visits Service", "Config Server"], ["Visits Service", "Discovery Server"],
+    ["Vets Service", "Config Server"], ["Vets Service", "Discovery Server"],
+    ["Genai Service", "Config Server"], ["Genai Service", "Discovery Server"],
+    ["API Gateway", "Config Server"], ["API Gateway", "Discovery Server"],
+    ["Admin Server", "Config Server"], ["Admin Server", "Discovery Server"],
+    ["Customers Service", "MySQL Database"],
+    ["Visits Service", "MySQL Database"],
+    ["Vets Service", "MySQL Database"],
+    ["Genai Service", "AI Model API"],
+    ["API Gateway", "Customers Service"],
+    ["API Gateway", "Visits Service"],
+    ["API Gateway", "Vets Service"],
+    ["API Gateway", "Genai Service"],
+    ["Genai Service", "Vets Service"]
+  ],
+  "allowed": [["Genai Service", "MySQL Database"]],
+  "allowTo": ["Monitoring"],
+  "notTrue": [["Config Server", "Discovery Server"], ["Customers Service", "AI Model API"], ["Visits Service", "Vets Service"]],
+  "minRecall": 0.75
+}

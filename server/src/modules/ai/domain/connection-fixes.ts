@@ -1,4 +1,4 @@
-import { archTypeOf, judgeConnection, type GraphNode } from '@tinker/shared';
+import { archTypeOf, edgeAcceptedOf, judgeConnection, type GraphNode } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { buildAliases, type PlanStep } from './plan.ts';
 import { systemProblems } from './system-model.ts';
@@ -22,7 +22,7 @@ export function badConnections(doc: DiagramDoc): BadConnection[] {
   for (const e of doc.graph.edges) {
     const from = byId.get(e.sourceNodeId);
     const to = byId.get(e.targetNodeId);
-    if (!from || !to) continue;
+    if (!from || !to || edgeAcceptedOf(e.metadata)) continue; // a connection the person kept is not raised again
     const j = judgeConnection(typeOf(from), typeOf(to));
     if (j.level !== 'ok') out.push({ edgeId: e.id, from, to, level: j.level, reason: j.reason ?? 'This is not how these components normally connect.', instead: j.instead });
   }

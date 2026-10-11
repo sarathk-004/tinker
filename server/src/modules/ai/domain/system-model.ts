@@ -1,4 +1,4 @@
-import { TYPE_LABEL, archTypeOf, edgeBasisOf, judgeConnection, type ArchType, type GraphNode } from '@tinker/shared';
+import { TYPE_LABEL, archTypeOf, edgeAcceptedOf, edgeBasisOf, judgeConnection, type ArchType, type GraphNode } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { suggestWiringFor } from './wiring.ts';
 
@@ -107,7 +107,7 @@ export function answerAboutConnections(doc: DiagramDoc, question: string, focusN
       if (e.sourceNodeId !== id && e.targetNodeId !== id) continue;
       const a = byId.get(e.sourceNodeId);
       const b = byId.get(e.targetNodeId);
-      if (!a || !b) continue;
+      if (!a || !b || edgeAcceptedOf(e.metadata)) continue;
       const j = judgeConnection(typeOfNode(a), typeOfNode(b));
       if (j.level === 'wrong') lines.push(`The connection from ${a.name} to ${b.name} looks wrong: ${j.reason}${j.instead ? ` ${j.instead}` : ''}`);
     }

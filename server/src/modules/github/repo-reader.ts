@@ -49,7 +49,7 @@ export function parseRepoRef(text: string): RepoRef | null {
   return OWNER.test(owner) && NAME.test(repo) ? { owner, repo } : null;
 }
 
-const EXCLUDED = /(?:^|\/)(?:node_modules|vendor|dist|build|\.git|\.devcontainer|\.github|test|tests|spec|e2e|integration-tests|fixtures?|examples?|docs?)\//i;
+const EXCLUDED = /(?:^|\/)(?:node_modules|vendor|dist|build|\.git|\.devcontainer|\.github|test|tests|spec|e2e|integration-tests|fixtures?|examples?|docs?|extras?|samples?|contrib|hack|deprecated|legacy|archive|autoscaling)\//i;
 const ROOT_FILES = new Set(['dockerfile', 'serverless.yml', 'serverless.yaml', 'template.yaml', 'template.yml']);
 const MAX_FILES = 60;
 const MAX_FILE_BYTES = 120_000;

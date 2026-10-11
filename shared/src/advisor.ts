@@ -23,6 +23,8 @@ export interface ReviewEdge {
   source: string;
   target: string;
   relationship?: string | undefined;
+  /** The person kept this connection although the rules call it unusual or wrong. */
+  accepted?: boolean | undefined;
 }
 
 /** Something the person can apply with one click: it becomes ordinary diagram commands (so it is saved and undoable like any edit). */
@@ -554,7 +556,7 @@ export function connectionFindings(nodes: readonly ReviewNode[], edges: readonly
   for (const e of edges) {
     const a = byId.get(e.source);
     const b = byId.get(e.target);
-    if (!a || !b || a.id === b.id) continue;
+    if (!a || !b || a.id === b.id || e.accepted) continue;
     const j = judgeConnection(type(a), type(b));
     if (j.level === 'ok') continue;
     out.push({
@@ -576,7 +578,7 @@ export function connectionFindings(nodes: readonly ReviewNode[], edges: readonly
 /** The nodes and connections of a diagram as the review needs them. */
 export interface ReviewGraph {
   nodes: ReadonlyArray<{ id: string; name: string; kind: string; technology?: string | null | undefined; metadata: Record<string, unknown> }>;
-  edges: ReadonlyArray<{ id: string; sourceNodeId: string; targetNodeId: string; relationship?: string | null | undefined }>;
+  edges: ReadonlyArray<{ id: string; sourceNodeId: string; targetNodeId: string; relationship?: string | null | undefined; metadata?: Record<string, unknown> | undefined }>;
 }
 
 /**
@@ -592,7 +594,7 @@ export function reviewDiagram(graph: ReviewGraph, requirements: readonly Require
     icon: typeof n.metadata['icon'] === 'string' ? (n.metadata['icon'] as string) : undefined,
     group: typeof n.metadata['group'] === 'string' ? (n.metadata['group'] as string) : undefined,
   }));
-  const links: ReviewEdge[] = graph.edges.map((e) => ({ id: e.id, source: e.sourceNodeId, target: e.targetNodeId, relationship: e.relationship ?? undefined }));
+  const links: ReviewEdge[] = graph.edges.map((e) => ({ id: e.id, source: e.sourceNodeId, target: e.targetNodeId, relationship: e.relationship ?? undefined, accepted: e.metadata?.['accepted'] === true }));
   const checks = evaluateRequirements(
     nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind, technology: n.technology ?? null, icon: n.icon ?? null })),
     links.map((e) => ({ id: e.id, source: e.source, target: e.target })),

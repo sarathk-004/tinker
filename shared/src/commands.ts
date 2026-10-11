@@ -108,8 +108,10 @@ export const updateEdgeCommandSchema = z
     bidirectional: z.boolean().optional(),
     /** Confirm a connection (USER) or mark where it comes from. USER removes the guess marking. */
     basis: z.enum(EDGE_BASES).optional(),
+    /** Keep a connection the architecture rules call unusual or wrong: the advisor stops raising it. false takes it back. */
+    accepted: z.boolean().optional(),
   })
-  .refine((c) => c.relationship !== undefined || c.bidirectional !== undefined || c.basis !== undefined, { message: 'change the text, the direction or the basis' });
+  .refine((c) => c.relationship !== undefined || c.bidirectional !== undefined || c.basis !== undefined || c.accepted !== undefined, { message: 'change the text, the direction, the basis or whether it is kept' });
 
 export const diagramCommandSchema = z.discriminatedUnion('type', [
   addNodeCommandSchema,

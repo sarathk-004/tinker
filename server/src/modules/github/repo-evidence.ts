@@ -71,7 +71,8 @@ export interface K8sWorkload {
   kind: string;
   name: string;
   images: string[];
-  env: Array<{ key: string; value: string }>;
+  /** Environment values written in the manifest, and those taken from a ConfigMap (resolved, with where they came from). */
+  env: Array<{ key: string; value: string; from?: string; /** Given with a whole ConfigMap (envFrom): the container can see every value, which does not mean it uses each one. */ bag?: string }>;
 }
 export interface K8sResources {
   workloads: K8sWorkload[];
@@ -81,23 +82,56 @@ export interface K8sResources {
 
 const WORKLOAD_KINDS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'Pod']);
 
-/** The workloads and Services in Kubernetes manifests. */
+/** The workloads and Services in Kubernetes manifests, with environment values from ConfigMaps resolved. */
 export function parseK8s(files: ReadonlyArray<{ path: string; text: string }>): K8sResources {
-  const workloads: K8sWorkload[] = [];
-  const services = new Map<string, string | null>();
+  const docs: Array<{ path: string; doc: string; kind: string; name: string }> = [];
   for (const { path, text } of files) {
     for (const doc of text.split(/^---\s*$/m)) {
       const kind = /^kind:\s*([A-Za-z]+)/m.exec(doc)?.[1];
-      if (!kind) continue;
       const name = /^metadata:\s*\n(?:[ ]+.*\n)*?[ ]{2}name:\s*["']?([A-Za-z0-9][A-Za-z0-9_.-]*)/m.exec(doc)?.[1];
-      if (!name) continue;
-      if (kind === 'Service') {
-        services.set(name, /selector:\s*\n\s+(?:app|app\.kubernetes\.io\/name):\s*["']?([A-Za-z0-9_.-]+)/.exec(doc)?.[1] ?? null);
-      } else if (WORKLOAD_KINDS.has(kind)) {
-        const images = [...doc.matchAll(/image:\s*["']?([^\s"']+)/g)].map((m) => m[1]!.toLowerCase());
-        const env = [...doc.matchAll(/-\s*name:\s*["']?([A-Za-z0-9_.]+)["']?\s*\n\s+value:\s*["']?([^\n"']+)/g)].map((m) => ({ key: m[1]!, value: m[2]!.trim() }));
-        workloads.push({ path, kind, name, images, env });
+      if (kind && name) docs.push({ path, doc, kind, name });
+    }
+  }
+  // ConfigMaps first: their data is what workloads' environment points at. The first definition of a name wins (variants live in extras/).
+  const configMaps = new Map<string, Record<string, string>>();
+  for (const { doc, kind, name } of docs) {
+    if (kind !== 'ConfigMap' || configMaps.has(name)) continue;
+    const data: Record<string, string> = {};
+    const block = /^data:\s*\n((?:[ ]+.*\n?|\s*#.*\n?|\n)*)/m.exec(doc)?.[1] ?? '';
+    for (const line of block.split('\n')) {
+      const kv = /^ {2}([A-Za-z0-9_.-]+):\s*["']?([^"'#\n]*?)["']?\s*(?:#.*)?$/.exec(line);
+      if (kv) data[kv[1]!] = kv[2]!;
+    }
+    configMaps.set(name, data);
+  }
+
+  const workloads: K8sWorkload[] = [];
+  const seen = new Set<string>();
+  const services = new Map<string, string | null>();
+  for (const { path, doc, kind, name } of docs) {
+    if (kind === 'Service') {
+      if (!services.has(name)) services.set(name, /selector:\s*\n\s+(?:app|app\.kubernetes\.io\/name):\s*["']?([A-Za-z0-9_.-]+)/.exec(doc)?.[1] ?? null);
+    } else if (WORKLOAD_KINDS.has(kind) && !seen.has(name)) {
+      seen.add(name);
+      const images = [...doc.matchAll(/image:\s*["']?([^\s"']+)/g)].map((m) => m[1]!.toLowerCase());
+      const env: K8sWorkload['env'] = [];
+      // Written values: `- name: KEY` then `value: ...`
+      for (const m of doc.matchAll(/-\s*name:\s*["']?([A-Za-z0-9_.]+)["']?\s*\n\s+value:\s*["']?([^\n"']+)/g)) env.push({ key: m[1]!, value: m[2]!.trim() });
+      // Values taken from one key of a ConfigMap
+      for (const m of doc.matchAll(/-\s*name:\s*["']?([A-Za-z0-9_.]+)["']?\s*\n\s+valueFrom:\s*\n\s+configMapKeyRef:\s*\n((?:\s+[a-zA-Z]+:\s*\S+\n?){1,3})/g)) {
+        const ref = m[2]!;
+        const cm = /\bname:\s*["']?([A-Za-z0-9_.-]+)/.exec(ref)?.[1];
+        const key = /\bkey:\s*["']?([A-Za-z0-9_.-]+)/.exec(ref)?.[1];
+        const value = cm && key ? configMaps.get(cm)?.[key] : undefined;
+        if (value) env.push({ key: m[1]!, value, from: `ConfigMap ${cm}` });
       }
+      // Every value of a ConfigMap given whole to the container
+      for (const m of doc.matchAll(/envFrom:\s*\n(?:\s+-\s+[A-Za-z]+:\s*\n\s+name:\s*["']?[A-Za-z0-9_.-]+["']?\s*\n)+/g)) {
+        for (const ref of m[0].matchAll(/configMapRef:\s*\n\s+name:\s*["']?([A-Za-z0-9_.-]+)/g)) {
+          for (const [key, value] of Object.entries(configMaps.get(ref[1]!) ?? {})) env.push({ key, value, from: `ConfigMap ${ref[1]}`, bag: ref[1]! });
+        }
+      }
+      workloads.push({ path, kind, name, images, env });
     }
   }
   return { workloads, services };

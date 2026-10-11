@@ -57,7 +57,7 @@ export interface DiagramView extends Ephemeral {
   connect(source: string, target: string, label?: string, bidirectional?: boolean): Promise<void>;
   disconnectEdge(edgeId: string): Promise<void>;
   /** Write text on a connection (null or empty removes it) and/or make it point both ways. */
-  updateEdge(edgeId: string, change: { relationship?: string | null; bidirectional?: boolean; basis?: 'USER' | 'CODE' | 'GUESS' }): Promise<void>;
+  updateEdge(edgeId: string, change: { relationship?: string | null; bidirectional?: boolean; basis?: 'USER' | 'CODE' | 'GUESS'; accepted?: boolean }): Promise<void>;
   /** Confirm connections that were only guessed (suggested by rules or the AI): they become the person's own. */
   confirmGuesses(edgeIds?: readonly string[]): Promise<void>;
   editNode(id: string, edit: NodeEdit): Promise<void>;
@@ -145,7 +145,7 @@ export const useDiagramStore = create<DiagramView>((set, get) => {
 
     async updateEdge(edgeId, change) {
       const relationship = change.relationship === undefined ? undefined : (change.relationship?.trim() || null);
-      await run({ type: 'UPDATE_EDGE', edgeId, ...(relationship !== undefined ? { relationship } : {}), ...(change.bidirectional !== undefined ? { bidirectional: change.bidirectional } : {}), ...(change.basis !== undefined ? { basis: change.basis } : {}) }, 'Updated connection');
+      await run({ type: 'UPDATE_EDGE', edgeId, ...(relationship !== undefined ? { relationship } : {}), ...(change.bidirectional !== undefined ? { bidirectional: change.bidirectional } : {}), ...(change.basis !== undefined ? { basis: change.basis } : {}), ...(change.accepted !== undefined ? { accepted: change.accepted } : {}) }, change.accepted === true ? 'Kept connection' : 'Updated connection');
     },
 
     async confirmGuesses(edgeIds) {

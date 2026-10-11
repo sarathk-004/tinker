@@ -1,0 +1,29 @@
+{
+  "snapshot": "GoogleCloudPlatform__microservices-demo",
+  "source": "The published Online Boutique architecture diagram: the frontend calls the ad, cart, checkout, currency, product catalog, recommendation and shipping services; checkout calls cart, currency, email, payment, product catalog and shipping; recommendation calls the product catalog; only the cart service uses Redis; the product catalog and the shopping assistant can use AlloyDB (PostgreSQL).",
+  "mustHave": ["Frontend Service", "Checkout Service", "Cart Service", "Redis Cache", "Payment Service", "Productcatalog Service"],
+  "mustNotHave": ["Authentication", "Sign-in Provider", "API Gateway", "Web Client"],
+  "edges": [
+    ["Frontend Service", "Ad Service"],
+    ["Frontend Service", "Cart Service"],
+    ["Frontend Service", "Checkout Service"],
+    ["Frontend Service", "Currency Service"],
+    ["Frontend Service", "Productcatalog Service"],
+    ["Frontend Service", "Recommendation Service"],
+    ["Frontend Service", "Shipping Service"],
+    ["Checkout Service", "Cart Service"],
+    ["Checkout Service", "Currency Service"],
+    ["Checkout Service", "Email Service"],
+    ["Checkout Service", "Payment Service"],
+    ["Checkout Service", "Productcatalog Service"],
+    ["Checkout Service", "Shipping Service"],
+    ["Recommendation Service", "Productcatalog Service"],
+    ["Cart Service", "Redis Cache"],
+    ["Productcatalog Service", "PostgreSQL Database"],
+    ["Shoppingassistant Service", "PostgreSQL Database"]
+  ],
+  "allowed": [],
+  "allowTo": ["Monitoring"],
+  "notTrue": [["Ad Service", "Redis Cache"], ["Frontend Service", "Redis Cache"], ["Checkout Service", "Redis Cache"], ["Payment Service", "Cart Service"], ["Currency Service", "Cart Service"], ["Email Service", "Payment Service"]],
+  "minRecall": 1
+}

@@ -1,0 +1,16 @@
+{
+  "snapshot": "GoogleCloudPlatform__bank-of-anthos",
+  "source": "The published Bank of Anthos architecture: the frontend calls the user, contacts, balance reader, transaction history and ledger writer services; the ledger writer checks balances with the balance reader; the user and contacts services use the accounts database; the ledger writer, balance reader and transaction history use the ledger database. The frontend addresses come from one shared ConfigMap given to many containers, which shows what they can reach but not what they call, so those are not drawn.",
+  "mustHave": ["Frontend Service", "User Service", "Contacts Service", "Balancereader Service", "Ledgerwriter Service", "Transactionhistory Service", "Accounts Database", "Ledger Database"],
+  "mustNotHave": ["Sign-in Provider", "Authentication"],
+  "edges": [
+    ["Frontend Service", "User Service"], ["Frontend Service", "Contacts Service"], ["Frontend Service", "Balancereader Service"], ["Frontend Service", "Transactionhistory Service"], ["Frontend Service", "Ledgerwriter Service"],
+    ["Ledgerwriter Service", "Balancereader Service"],
+    ["User Service", "Accounts Database"], ["Contacts Service", "Accounts Database"],
+    ["Ledgerwriter Service", "Ledger Database"], ["Balancereader Service", "Ledger Database"], ["Transactionhistory Service", "Ledger Database"]
+  ],
+  "allowed": [["Ledgermonolith Service", "PostgreSQL Database"]],
+  "allowTo": ["Monitoring"],
+  "notTrue": [["Contacts Service", "Ledger Database"], ["User Service", "Ledger Database"], ["Balancereader Service", "Accounts Database"], ["Frontend Service", "Ledger Database"]],
+  "minRecall": 0.45
+}

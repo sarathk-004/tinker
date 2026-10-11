@@ -1,0 +1,17 @@
+{
+  "snapshot": "fastapi__full-stack-fastapi-template",
+  "source": "The template documentation: the React frontend calls the FastAPI backend, the backend uses PostgreSQL (and reports to Sentry when configured), Adminer manages the database, and Traefik routes requests to the frontend and backend. The routing is declared in Traefik labels and the frontend API address in an environment variable that is not a service name, which are not read.",
+  "mustHave": ["Backend Service", "PostgreSQL Database"],
+  "mustNotHave": ["Authentication", "API Gateway"],
+  "edges": [
+    ["Backend Service", "PostgreSQL Database"],
+    ["Adminer Service", "PostgreSQL Database"],
+    ["Web Client", "Backend Service"],
+    ["Load Balancer", "Backend Service"],
+    ["Load Balancer", "Web Client"]
+  ],
+  "allowed": [],
+  "allowTo": ["Monitoring"],
+  "notTrue": [["Web Client", "PostgreSQL Database"], ["Adminer Service", "Backend Service"]],
+  "minRecall": 0.4
+}

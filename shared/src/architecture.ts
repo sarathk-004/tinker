@@ -174,7 +174,12 @@ const RULES: Partial<Record<ArchType, Row>> = {
   cdn: { ...ok('waf', 'loadbalancer', 'apigateway', 'objectstore'), service: ['discouraged', 'forwards straight to a service instead of an origin such as a load balancer or API gateway'], function: ['discouraged', 'forwards straight to a function instead of an API gateway'] },
   waf: ok('cdn', 'loadbalancer', 'apigateway'),
   loadbalancer: { ...ok('service', 'function', 'loadbalancer'), apigateway: ['discouraged', 'a load balancer in front of an API gateway is unusual'] },
-  apigateway: ok('service', 'function', 'loadbalancer', 'auth', 'workflow', 'queue', 'topic', 'stream', 'apigateway'),
+  apigateway: {
+    ...ok('service', 'function', 'loadbalancer', 'auth', 'workflow', 'queue', 'topic', 'stream', 'apigateway'),
+    nosql: ['discouraged', 'writes straight to a table through a direct service integration (valid for simple reads and writes; put logic in a service otherwise)'],
+    objectstore: ['discouraged', 'reads or writes storage through a direct service integration (valid for simple proxying)'],
+    external: ['discouraged', 'proxies straight to a third-party API (check authentication, timeouts and what is passed on)'],
+  },
   auth: ok('sql', 'nosql', 'external', 'function'),
   service: ok(...APP, 'worker', 'workflow', 'auth', 'cache', ...DATA, 'objectstore', ...MESSAGING, 'external', 'monitor', 'secrets', 'loadbalancer', 'apigateway'),
   function: ok(...APP, 'worker', 'workflow', 'auth', 'cache', ...DATA, 'objectstore', ...MESSAGING, 'external', 'monitor', 'secrets', 'loadbalancer', 'apigateway'),

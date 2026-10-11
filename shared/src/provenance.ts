@@ -21,6 +21,12 @@ export function edgeEvidenceOf(metadata: Record<string, unknown> | undefined): s
   return typeof evidence === 'string' && evidence.length > 0 ? evidence : undefined;
 }
 
+/**
+ * A person can keep a connection the architecture rules call unusual or wrong ("this is how our system really works"). It is stored as
+ * `accepted` on the connection, and the advisor and tinker stop raising it. The rules are advice, never a veto.
+ */
+export const edgeAcceptedOf = (metadata: Record<string, unknown> | undefined): boolean => metadata?.['accepted'] === true;
+
 /** The metadata to store on a connection for a basis (nothing for USER). */
 export function provenanceMetadata(basis: EdgeBasis, evidence?: string): Record<string, string> {
   if (basis === 'USER') return {};
