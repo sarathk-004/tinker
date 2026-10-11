@@ -1,4 +1,5 @@
 import type { NodeKind } from '@tinker/shared';
+import { COMPOSE_FILE, K8S_FILE, MANIFEST, hostsIn, parseCompose, parseK8s, serviceDirOf, slug } from './repo-evidence.ts';
 import type { RepoSnapshot } from './repo-reader.ts';
 
 /**
@@ -105,31 +106,24 @@ const serviceName = (raw: string) => {
   return /service|api|worker|server/i.test(split) ? title(split) : `${title(split)} Service`;
 };
 
-/** Service names and images from a Docker Compose file (indentation based: no YAML library). */
+/** Service names and images from a Docker Compose file. */
 export function composeServices(text: string): Array<{ name: string; image: string | null; build: boolean }> {
-  const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((l) => /^services\s*:\s*$/.test(l));
-  if (start < 0) return [];
-  const out: Array<{ name: string; image: string | null; build: boolean }> = [];
-  let current: { name: string; image: string | null; build: boolean } | null = null;
-  for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line) && !/^\s*#/.test(line)) break; // next top-level key
-    const svc = /^ {2}([A-Za-z0-9_.-]+)\s*:\s*$/.exec(line);
-    if (svc) {
-      current = { name: svc[1]!, image: null, build: false };
-      out.push(current);
-      continue;
-    }
-    if (!current) continue;
-    const image = /^ {4}image\s*:\s*["']?([^\s"'#]+)/.exec(line);
-    if (image) current.image = image[1]!.toLowerCase();
-    if (/^ {4}build\s*:/.test(line)) current.build = true;
-  }
-  return out;
+  return parseCompose(text).map((s) => ({ name: s.name, image: s.image, build: s.build }));
+}
+
+/** A connection the repository itself shows. `evidence` names the file and what in it says so. */
+export interface DetectedEdge {
+  from: string;
+  to: string;
+  evidence: string;
 }
 
 export interface Detection {
   components: DetectedComponent[];
+  /** Only connections with evidence in the files. Nothing is inferred from what the components are. */
+  edges: DetectedEdge[];
+  /** Components no file shows a connection for, with the reason, so the person knows what was left out and why. */
+  unconnected: string[];
   /** What was read, for the reply. */
   readFiles: string[];
 }
@@ -139,78 +133,184 @@ export function detectSystem(snap: RepoSnapshot): Detection {
   const add = (c: Omit<DetectedComponent, 'evidence'>, evidence: string) => {
     if (!found.has(c.key) && ![...found.values()].some((f) => f.name === c.name)) found.set(c.key, { ...c, evidence });
   };
+  const edges = new Map<string, DetectedEdge>();
+  const connect = (from: string | undefined, to: string | undefined, evidence: string) => {
+    if (!from || !to || from === to || !found.has(from) || !found.has(to)) return;
+    const key = `${from}|${to}`;
+    if (!edges.has(key)) edges.set(key, { from, to, evidence });
+  };
 
   const files = Object.entries(snap.files);
-  const manifests = files.filter(([p]) => /(?:package\.json|requirements\.txt|pyproject\.toml|pipfile|pom\.xml|build\.gradle(?:\.kts)?|go\.mod|gemfile|composer\.json|cargo\.toml)$/i.test(p));
+  const RULES = [...DATA_RULES, ...EXTERNAL_RULES.filter((r) => r.comp.key !== 'auth'), ...AUTH_RULES];
+  /** Does this manifest belong to something that runs on a server (so it is a service, not a browser)? */
+  const serverSide = (text: string) => {
+    const lower = text.toLowerCase();
+    return NEXT.test(lower) || BACKEND_RULES.some((b) => b.re.test(lower)) || RULES.some((r) => r.re.test(lower));
+  };
+  // The root manifest of a monorepo (npm workspaces) lists tooling for the whole repository, not what one service uses.
+  const manifests = files.filter(([p, t]) => MANIFEST.test(p) && !(p.split('/').length === 1 && /"workspaces"\s*:/.test(t)));
   const infra = files.filter(([p]) => /\.tf$|serverless\.ya?ml$|template\.ya?ml$/i.test(p));
-  const compose = files.filter(([p]) => /(?:docker-)?compose\.ya?ml$/i.test(p));
+  const compose = files.filter(([p]) => COMPOSE_FILE.test(p));
+  const k8s = files.filter(([p]) => K8S_FILE.test(p) && !COMPOSE_FILE.test(p));
 
-  // 1. Services: Compose first (they name the real moving parts), then framework dependencies, then the folder layout.
+  /** The component an address, a depends_on or a workload name stands for: an infrastructure image, or an application service. */
+  const componentOfImage = (image: string | null) => (image ? INFRA_IMAGES.find((i) => i.re.test(image))?.comp : undefined);
+
+  // 1. Services and infrastructure from Compose, remembering which component each Compose service is.
+  const composeKey = new Map<string, string>(); // compose service name -> component key
+  const composeParsed: Array<{ path: string; services: ReturnType<typeof parseCompose> }> = [];
   for (const [path, text] of compose) {
-    for (const s of composeServices(text)) {
-      const infraHit = s.image ? INFRA_IMAGES.find((i) => i.re.test(s.image!)) : undefined;
-      if (infraHit) add(infraHit.comp, `${path} (${s.image})`);
-      else if (MONITORING_SERVICE.test(s.name) || (s.image && MONITORING_SERVICE.test(s.image))) add({ key: 'monitor', name: 'Monitoring', kind: 'SERVICE', technology: 'Monitoring' }, `${path} (service ${s.name})`);
-      else if ((s.build || s.image) && !NOT_A_SERVICE.test(s.name)) {
-        const web = false; // a Compose service called "web" is a server process, not a browser
+    const services = parseCompose(text);
+    composeParsed.push({ path, services });
+    for (const s of services) {
+      const infraHit = componentOfImage(s.image);
+      if (infraHit) {
+        add(infraHit, `found in ${path}: service ${s.name} runs ${s.image}`);
+        composeKey.set(s.name, infraHit.key);
+      } else if (MONITORING_SERVICE.test(s.name) || (s.image && MONITORING_SERVICE.test(s.image))) {
+        add({ key: 'monitor', name: 'Monitoring', kind: 'SERVICE', technology: 'Monitoring' }, `found in ${path}: service ${s.name}`);
+        composeKey.set(s.name, 'monitor');
+      } else if ((s.build || s.image) && !NOT_A_SERVICE.test(s.name)) {
         const gateway = /gateway/i.test(s.name);
-        add({ key: `svc:${s.name}`, name: web ? 'Web Client' : gateway ? 'API Gateway' : serviceName(s.name), kind: web ? 'CLIENT' : gateway ? 'GATEWAY' : 'SERVICE', ...(gateway ? { technology: 'API gateway' } : {}) }, `${path} (service ${s.name})`);
+        const key = `svc:${slug(s.name)}`;
+        add({ key, name: gateway ? 'API Gateway' : serviceName(s.name), kind: gateway ? 'GATEWAY' : 'SERVICE', ...(gateway ? { technology: 'API gateway' } : {}) }, `found in ${path}: service ${s.name}`);
+        composeKey.set(s.name, key);
       }
     }
   }
 
+  // 2. Workloads from Kubernetes manifests.
+  const k8sParsed = parseK8s(k8s.map(([path, text]) => ({ path, text })));
+  const k8sKey = new Map<string, string>(); // workload name -> component key
+  for (const w of k8sParsed.workloads) {
+    const infraHit = w.images.map(componentOfImage).find((c) => !!c);
+    if (infraHit) {
+      add(infraHit, `found in ${w.path}: ${w.kind} ${w.name} runs ${w.images[0]}`);
+      k8sKey.set(w.name, infraHit.key);
+    } else if (MONITORING_SERVICE.test(w.name)) {
+      add({ key: 'monitor', name: 'Monitoring', kind: 'SERVICE', technology: 'Monitoring' }, `found in ${w.path}: ${w.kind} ${w.name}`);
+      k8sKey.set(w.name, 'monitor');
+    } else if (!NOT_A_SERVICE.test(w.name) && w.kind !== 'Job' && w.kind !== 'CronJob') {
+      const key = `svc:${slug(w.name)}`;
+      add({ key, name: serviceName(w.name), kind: 'SERVICE' }, `found in ${w.path}: ${w.kind} ${w.name}`);
+      k8sKey.set(w.name, key);
+    }
+  }
+
+  // 3. Application services from framework dependencies and the folder layout.
   let backend: { tech: string; path: string } | null = null;
   for (const [path, text] of manifests) {
     const lower = text.toLowerCase();
     const hit = BACKEND_RULES.find((b) => b.re.test(lower));
     if (hit && !backend) backend = { tech: hit.tech, path };
-    if (FRONTEND.test(lower)) add({ key: 'web', name: 'Web Client', kind: 'CLIENT', technology: 'Web app' }, path);
-    if (NEXT.test(lower)) add({ key: 'webapp', name: 'Web App', kind: 'SERVICE', technology: 'Server-rendered web app' }, path);
+    // A front-end framework alone is a browser app. With server-side dependencies (a database driver, Stripe, a server framework) it runs on a server: a web app, not a client.
+    if (serverSide(text) && (FRONTEND.test(lower) || NEXT.test(lower))) add({ key: 'webapp', name: 'Web App', kind: 'SERVICE', technology: 'Web app' }, `found in ${path}: a web framework with server-side dependencies`);
+    else if (FRONTEND.test(lower)) add({ key: 'web', name: 'Web Client', kind: 'CLIENT', technology: 'Web app' }, `found in ${path}: a front-end framework`);
   }
-
   const dirs = new Map<string, string>();
   for (const p of snap.paths) {
     if (/(?:^|\/)(?:node_modules|vendor|test|tests|examples?|docs?|\.devcontainer|\.github|e2e|fixtures?)\//i.test(p)) continue;
     // apps/<x>, services/<x>, cmd/<x>, src/<x>, microservices/<x>, backend/<x> with its own build file or Dockerfile (packages/<x> only with a Dockerfile: they are usually libraries)
-    const m = /^(?:apps|services|cmd|src|microservices|backend|servers?)\/([A-Za-z0-9_.-]+)\/(?:package\.json|Dockerfile|go\.mod|pom\.xml|requirements\.txt|pyproject\.toml|main\.go|build\.gradle(?:\.kts)?)$/i.exec(p) ?? /^packages\/([A-Za-z0-9_.-]+)\/Dockerfile$/i.exec(p) ?? /^([A-Za-z0-9_.-]+)\/Dockerfile$/i.exec(p);
+    const m = /^(?:apps|services|cmd|src|microservices|backend|servers?)\/([A-Za-z0-9_.-]+)\/(?:package\.json|Dockerfile|go\.mod|pom\.xml|requirements\.txt|pyproject\.toml|main\.go|build\.gradle(?:\.kts)?)$/i.exec(p) ?? /^packages\/([A-Za-z0-9_.-]+)\/Dockerfile$/i.exec(p) ?? /^([A-Za-z0-9_.-]+)\/Dockerfile$/i.exec(p) ?? (compose.length === 0 && k8s.length === 0 ? /^([A-Za-z0-9_.-]+)\/(?:pom\.xml|build\.gradle(?:\.kts)?)$/i.exec(p) : null);
     if (m && !dirs.has(m[1]!)) dirs.set(m[1]!, p);
   }
-  for (const [dir, path] of [...dirs].slice(0, 12)) {
-    if (WEBISH.test(dir)) add({ key: 'web', name: 'Web Client', kind: 'CLIENT', technology: 'Web app' }, path);
-    else if (!NOT_A_SERVICE.test(dir) && !MONITORING_SERVICE.test(dir)) add({ key: `svc:${dir}`, name: serviceName(dir), kind: 'SERVICE' }, path);
+  const dirKey = new Map<string, string>(); // folder name -> component key
+  for (const [dir, path] of [...dirs].slice(0, 16)) {
+    if (found.has(`svc:${slug(dir)}`)) {
+      dirKey.set(dir, `svc:${slug(dir)}`); // the same component Compose or Kubernetes already named
+    } else if (WEBISH.test(dir)) {
+      const runsOnServer = snap.files[path] !== undefined && serverSide(snap.files[path]!);
+      const key = runsOnServer ? `svc:${slug(dir)}` : 'web';
+      add(runsOnServer ? { key, name: 'Web App', kind: 'SERVICE', technology: 'Web app' } : { key, name: 'Web Client', kind: 'CLIENT', technology: 'Web app' }, `found in ${path}`);
+      dirKey.set(dir, key);
+    } else if (!NOT_A_SERVICE.test(dir) && !MONITORING_SERVICE.test(dir)) {
+      const key = `svc:${slug(dir)}`;
+      add({ key, name: serviceName(dir), kind: 'SERVICE' }, `found in ${path}`);
+      dirKey.set(dir, key);
+    }
   }
-  const hasServices = () => [...found.values()].some((c) => c.kind === 'SERVICE' && !['auth', 'monitor', 'fn', 'worker'].includes(c.key));
-  if (backend && !hasServices()) add({ key: 'api', name: 'API Service', kind: 'SERVICE', technology: backend.tech }, backend.path);
+  const isAppService = (c: DetectedComponent) => c.kind === 'SERVICE' && !['auth', 'monitor', 'fn', 'worker', 'jobs'].includes(c.key);
+  if (backend && ![...found.values()].some(isAppService)) add({ key: 'api', name: 'API Service', kind: 'SERVICE', technology: backend.tech }, `found in ${backend.path}: a ${backend.tech} web framework`);
 
-  // 2. Data stores, queues, storage, third parties: from dependency and infrastructure files, and Compose images.
+  // 4. Data stores, queues, storage, third parties: from dependency and infrastructure files.
   const evidenceText = [...manifests, ...infra].map(([p, t]) => [p, t.toLowerCase()] as const);
-  for (const rule of [...DATA_RULES, ...EXTERNAL_RULES.filter((r) => r.comp.key !== 'auth'), ...AUTH_RULES]) {
+  for (const rule of RULES) {
     const hit = evidenceText.find(([, t]) => rule.re.test(t));
-    if (hit) add(rule.comp, hit[0]);
+    if (hit) add(rule.comp, `found in ${hit[0]}: ${rule.re.exec(hit[1])?.[0] ?? 'a dependency'}`);
   }
   for (const rule of INFRA_FILE_RULES) {
     const hit = infra.find(([, t]) => rule.re.test(t));
-    if (hit) add(rule.comp, hit[0]);
+    if (hit) add(rule.comp, `found in ${hit[0]}`);
   }
-  // Background jobs: a queue of jobs and a worker that runs them.
   const jobHit = evidenceText.find(([, t]) => JOB_RE.test(t));
   if (jobHit) {
-    if (![...found.values()].some((c) => c.kind === 'QUEUE')) add({ key: 'jobs', name: 'Job Queue', kind: 'QUEUE', technology: found.has('redis') ? 'Redis' : 'Job queue' }, jobHit[0]);
-    if (![...found.values()].some((c) => /worker|sidekiq/i.test(c.name))) add({ key: 'worker', name: 'Background Worker', kind: 'SERVICE', technology: 'Worker' }, jobHit[0]);
+    const lib = JOB_RE.exec(jobHit[1])?.[0] ?? 'a job library';
+    if (![...found.values()].some((c) => c.kind === 'QUEUE')) add({ key: 'jobs', name: 'Job Queue', kind: 'QUEUE', technology: found.has('redis') ? 'Redis' : 'Job queue' }, `found in ${jobHit[0]}: ${lib}`);
+    if (![...found.values()].some((c) => /worker|sidekiq/i.test(c.name))) add({ key: 'worker', name: 'Background Worker', kind: 'SERVICE', technology: 'Worker' }, `found in ${jobHit[0]}: ${lib}`);
   }
-  // Redis + a queue library (bullmq...) means a queue on Redis, not a second component.
   if (found.has('rabbit') && !compose.some(([, t]) => /rabbitmq/i.test(t)) && !manifests.some(([, t]) => /amqplib|pika|rabbitmq/i.test(t))) found.delete('rabbit'); // matched only "celery"
 
-  // 3. Something must do the work: a Dockerfile or a runnable repo with no framework found is one app service.
-  const hasService = [...found.values()].some((c) => c.kind === 'SERVICE' && !['auth', 'monitor', 'fn', 'worker'].includes(c.key));
+  // 5. Something must do the work: a Dockerfile or a runnable repo with no framework found is one application service.
   const dockerfile = snap.paths.find((p) => /(?:^|\/)dockerfile$/i.test(p));
-  if (!hasService && (dockerfile || found.size > 0)) add({ key: 'app', name: title(snap.repo) + ' Service', kind: 'SERVICE', ...(snap.language ? { technology: snap.language } : {}) }, dockerfile ?? 'dependencies');
+  if (![...found.values()].some(isAppService) && (dockerfile || found.size > 0)) add({ key: 'app', name: `${title(snap.repo)} Service`, kind: 'SERVICE', ...(snap.language ? { technology: snap.language } : {}) }, dockerfile ? `found in ${dockerfile}` : 'the repository has dependencies but no service of its own was named');
 
-  // What every system has but a repository rarely says: its users, and a front door when there are several services. Marked as assumed.
-  const all = () => [...found.values()];
-  const backendServices = all().filter((c) => c.kind === 'SERVICE' && !['auth', 'monitor', 'fn', 'worker'].includes(c.key) && !WORKERISH.test(c.name));
-  if (backendServices.length > 0 && !all().some((c) => c.kind === 'CLIENT')) add({ key: 'client', name: 'Web Client', kind: 'CLIENT', technology: 'Web app' }, 'assumed');
-  if (backendServices.length >= 2 && !all().some((c) => c.kind === 'GATEWAY')) add({ key: 'gateway', name: 'API Gateway', kind: 'GATEWAY', technology: 'API gateway' }, 'assumed');
+  // ----- Connections: only what the files show -----------------------------------------------------------------------------------------
 
-  return { components: [...found.values()].slice(0, 16), readFiles: Object.keys(snap.files) };
+  // Compose: depends_on and links, and environment values that hold another service's address.
+  for (const { path, services } of composeParsed) {
+    const names = new Set(services.map((s) => s.name.toLowerCase()));
+    for (const s of services) {
+      const from = composeKey.get(s.name);
+      for (const dep of s.dependsOn) connect(from, composeKey.get(dep), `${path}: ${s.name} depends_on ${dep}`);
+      for (const link of s.links) connect(from, composeKey.get(link), `${path}: ${s.name} links to ${link}`);
+      for (const [k, v] of Object.entries(s.environment)) {
+        for (const host of hostsIn(v)) if (host !== s.name.toLowerCase() && names.has(host)) connect(from, composeKey.get(services.find((x) => x.name.toLowerCase() === host)!.name), `${path}: ${s.name} sets ${k} to an address of ${host}`);
+      }
+    }
+  }
+
+  // Kubernetes: environment values that hold another workload's (or its Service's) address.
+  const workloadOfHost = new Map<string, string>();
+  for (const w of k8sParsed.workloads) workloadOfHost.set(w.name.toLowerCase(), w.name);
+  for (const [svc, app] of k8sParsed.services) if (!workloadOfHost.has(svc.toLowerCase()) && app && workloadOfHost.has(app.toLowerCase())) workloadOfHost.set(svc.toLowerCase(), workloadOfHost.get(app.toLowerCase())!);
+  for (const w of k8sParsed.workloads) {
+    for (const { key, value } of w.env) {
+      for (const host of hostsIn(value)) {
+        const target = workloadOfHost.get(host);
+        if (target && target !== w.name) connect(k8sKey.get(w.name), k8sKey.get(target), `${w.path}: ${w.name} sets ${key} to an address of ${host}`);
+      }
+    }
+  }
+
+  // Dependencies: a service's own manifest says what that service uses. A manifest at the root of a repository with one service is that service's.
+  const serviceKeys = [...found.values()].filter(isAppService).map((c) => c.key);
+  for (const [path, text] of manifests) {
+    const dir = serviceDirOf(path);
+    // The service a folder belongs to: the one named like it (Compose, Kubernetes or the folder), or one whose name ends the folder's (`spring-petclinic-customers-service` is `customers-service`).
+    const ownerFor = (d: string): string | undefined => {
+      const s = slug(d);
+      const keys = [...found.keys()].filter((k) => k.startsWith('svc:'));
+      return dirKey.get(d) ?? keys.find((k) => k === `svc:${s}`) ?? keys.find((k) => k.slice(4).length >= 5 && (s.endsWith(k.slice(4)) || k.slice(4).endsWith(s)));
+    };
+    const owner = dir ? ownerFor(dir) : serviceKeys.length === 1 && dirs.size === 0 && compose.length === 0 && k8s.length === 0 ? serviceKeys[0] : undefined;
+    if (!owner) continue;
+    const lower = text.toLowerCase();
+    for (const rule of RULES) {
+      const m = rule.re.exec(lower);
+      if (m) connect(owner, rule.comp.key, `${path}: depends on ${m[0]}`);
+    }
+    const job = JOB_RE.exec(lower);
+    if (job) connect(owner, 'jobs', `${path}: depends on ${job[0]}`);
+  }
+
+  const components = [...found.values()].slice(0, 20);
+  const kept = new Set(components.map((c) => c.key));
+  const list = [...edges.values()].filter((e) => kept.has(e.from) && kept.has(e.to));
+  const touched = new Set(list.flatMap((e) => [e.from, e.to]));
+  return {
+    components,
+    edges: list,
+    unconnected: components.filter((c) => !touched.has(c.key)).map((c) => c.name),
+    readFiles: Object.keys(snap.files),
+  };
 }

@@ -1,6 +1,6 @@
 import { STATUS_LABEL, evaluateRequirements, renderRequirements, summariseChecks, type Requirement, type RequirementCheck, type RequirementFix } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
-import { buildAliases, type PlanStep } from './plan.ts';
+import { buildAliases, markGuess, type PlanStep } from './plan.ts';
 import { typeOfNode } from './system-model.ts';
 
 /**
@@ -100,5 +100,5 @@ export function proposeRequirementFixes(doc: DiagramDoc, requirements: readonly 
     }
   });
   const list = chosen.map((c) => `${c.fix.component.name} (for ${[...new Set(c.for)].slice(0, 2).map((t) => `"${t}"`).join(' and ')})`).join(', ');
-  return { question: `Your requirements point to gaps. I would add: ${list}, and connect ${chosen.length === 1 ? 'it' : 'them'} in the usual places. Add ${chosen.length === 1 ? 'it' : 'them'}?`, steps };
+  return { question: `Your requirements point to gaps. I would add: ${list}, and connect ${chosen.length === 1 ? 'it' : 'them'} in the usual places. Add ${chosen.length === 1 ? 'it' : 'them'}?`, steps: markGuess(steps) };
 }

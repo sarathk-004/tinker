@@ -99,3 +99,23 @@ describe('UI intent -> commands (every output is a valid contract command)', () 
     expect(toViewNodes(g, presentation({ [U(1)]: { x: 0, y: 0 }, [U(2)]: { x: 1, y: 1 } }), ctx)).toHaveLength(2);
   });
 });
+
+describe('where a connection comes from is drawn', () => {
+  it('a guess is dashed and says so; a connection read from code carries its evidence; a person\'s own is plain', () => {
+    const g = graph(
+      [node(1, 'Orders'), node(2, 'Billing'), node(3, 'Cache', 'CACHE')],
+      [
+        edge(10, 1, 2),
+        edge(11, 1, 3, { metadata: { basis: 'GUESS' } }),
+        edge(12, 2, 3, { metadata: { basis: 'CODE', evidence: 'docker-compose.yml: billing depends_on cache' } }),
+      ],
+    );
+    const [own, guess, code] = toViewEdges(g, []);
+    expect(own!.data).toMatchObject({ basis: 'USER' });
+    expect((own!.style as Record<string, unknown>).strokeDasharray).toBeUndefined();
+    expect(guess!.data).toMatchObject({ basis: 'GUESS' });
+    expect((guess!.style as Record<string, unknown>).strokeDasharray).toBe('6 5');
+    expect(code!.data).toMatchObject({ basis: 'CODE', evidence: 'docker-compose.yml: billing depends_on cache' });
+    expect((code!.style as Record<string, unknown>).strokeDasharray).toBeUndefined();
+  });
+});

@@ -4,6 +4,7 @@ import { metadataSchema, nodeNameSchema, relationshipSchema, technologySchema, u
 import { nodeKindSchema } from './node-kind.ts';
 import { positionSchema } from './presentation.ts';
 import { groupPathSchema } from './groups.ts';
+import { EDGE_BASES } from './provenance.ts';
 
 /** Fields a client may supply for a new node. The server assigns the UUID (D04). */
 export const newNodeSchema = z.strictObject({
@@ -105,8 +106,10 @@ export const updateEdgeCommandSchema = z
     edgeId: uuidSchema,
     relationship: relationshipSchema.nullable().optional(),
     bidirectional: z.boolean().optional(),
+    /** Confirm a connection (USER) or mark where it comes from. USER removes the guess marking. */
+    basis: z.enum(EDGE_BASES).optional(),
   })
-  .refine((c) => c.relationship !== undefined || c.bidirectional !== undefined, { message: 'change the text or the direction' });
+  .refine((c) => c.relationship !== undefined || c.bidirectional !== undefined || c.basis !== undefined, { message: 'change the text, the direction or the basis' });
 
 export const diagramCommandSchema = z.discriminatedUnion('type', [
   addNodeCommandSchema,

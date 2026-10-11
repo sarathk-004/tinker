@@ -169,6 +169,10 @@ function updateEdge(doc: DiagramDoc, c: Cmd<'UPDATE_EDGE'>): DomainResult<Diagra
   const metadata = { ...current.metadata };
   if (c.bidirectional === true) metadata['bidirectional'] = true;
   else if (c.bidirectional === false) delete metadata['bidirectional'];
+  if (c.basis === 'USER') {
+    delete metadata['basis'];
+    delete metadata['evidence'];
+  } else if (c.basis !== undefined) metadata['basis'] = c.basis;
   const next: GraphEdge = { ...base, ...(relationship !== undefined ? { relationship } : {}), metadata };
   if (doc.graph.edges.some((e) => e.id !== c.edgeId && edgeKey(e) === edgeKey(next))) {
     return fail('DUPLICATE_EDGE', 'These nodes are already connected with the same text.', { edgeId: c.edgeId });

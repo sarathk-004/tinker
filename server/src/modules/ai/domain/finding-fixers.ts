@@ -1,6 +1,6 @@
 import { judgeConnection, type Finding, type FixAction, type GraphNode } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
-import { buildAliases, type AliasMap, type PlanStep } from './plan.ts';
+import { buildAliases, markGuess, type AliasMap, type PlanStep } from './plan.ts';
 import { typeOfNode } from './system-model.ts';
 import { suggestWiringFor } from './wiring.ts';
 
@@ -270,5 +270,7 @@ export function fixFinding(doc: DiagramDoc, finding: Finding): FixPlan | null {
   };
   if (!finding.nodeIds.every((id) => byId.has(id))) return null;
   const ctx = { doc, finding, aliases, node: (id: string) => byId.get(id), alias, edgeBetween };
-  return fixer ? (fixer(ctx) ?? (finding.action ? stepsForAction(ctx, finding.action) : null)) : stepsForAction(ctx, finding.action!);
+  const plan = fixer ? (fixer(ctx) ?? (finding.action ? stepsForAction(ctx, finding.action) : null)) : stepsForAction(ctx, finding.action!);
+  // The components a fix connects were chosen by the rules, not read from the system: its new connections are guesses until confirmed.
+  return plan ? { ...plan, steps: markGuess(plan.steps) } : null;
 }

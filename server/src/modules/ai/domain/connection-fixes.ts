@@ -66,7 +66,7 @@ export function proposeConnectionFixes(doc: DiagramDoc): ConnectionFixProposal |
 
   const steps: PlanStep[] = [
     ...wrong.map((b): PlanStep => ({ type: 'DISCONNECT', edge: aliases.edgeToAlias.get(b.edgeId)! })),
-    ...additions.map((e): PlanStep => ({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship })),
+    ...additions.map((e): PlanStep => ({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship, basis: 'GUESS' })),
   ];
   const removed = wrong.slice(0, 3).map((b) => `${b.from.name} to ${b.to.name}`).join(', ') + (wrong.length > 3 ? ` and ${wrong.length - 3} more` : '');
   const byId = new Map(doc.graph.nodes.map((n) => [n.id, n.name]));

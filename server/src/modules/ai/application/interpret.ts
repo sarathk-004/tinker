@@ -5,7 +5,7 @@ import { chooseTier } from './router.ts';
 import { reviewForPrompt } from '../domain/connection-fixes.ts';
 import { requirementsForPrompt } from '../domain/requirements.ts';
 import { MODEL_RESPONSE_JSON_SCHEMA, dropOverlongOptionalFields, modelOutputSchema } from '../domain/model-output.ts';
-import type { PlanStep } from '../domain/plan.ts';
+import { markGuess, type PlanStep } from '../domain/plan.ts';
 import { ProviderError, type InterpretationProvider } from '../providers/types.ts';
 import { fallbackFor, guardModelResult } from './fallback.ts';
 import { runProvider } from './provider-call.ts';
@@ -116,16 +116,19 @@ export function dedupeSteps(steps: readonly PlanStep[]): PlanStep[] {
   });
 }
 
+/** What the model proposes is never evidence: it cannot claim a basis or an evidence text, and its connections are guesses until confirmed. */
+const fromModel = (steps: readonly PlanStep[]): PlanStep[] => markGuess(dedupeSteps(steps).map(({ basis: _b, evidence: _e, ...rest }) => rest));
+
 function fromModelOutput(out: ReturnType<typeof modelOutputSchema.parse>): Interpretation {
   if (out.outcome === 'COMMANDS') {
     if (!out.commands || out.commands.length === 0) throw new ProviderError('bad_output', 'The AI returned no steps.');
-    return { kind: 'plan', source: 'AI', steps: dedupeSteps(out.commands) };
+    return { kind: 'plan', source: 'AI', steps: fromModel(out.commands) };
   }
   if (out.outcome === 'PROPOSE') {
     if (!out.question) throw new ProviderError('bad_output', 'The AI proposed something without a question.');
     // A question with nothing concrete to apply is simply a question: ask it, do not pretend there is a plan to confirm.
     if (!out.commands || out.commands.length === 0) return { kind: 'clarify', source: 'AI', question: out.question, options: out.options ?? [] };
-    return { kind: 'propose', source: 'AI', question: out.question, steps: dedupeSteps(out.commands) };
+    return { kind: 'propose', source: 'AI', question: out.question, steps: fromModel(out.commands) };
   }
   if (out.outcome === 'CLARIFY') {
     if (!out.question) throw new ProviderError('bad_output', 'The AI asked a question without text.');

@@ -7,7 +7,7 @@
  */
 import { create } from 'zustand';
 import { playSound, type Voice } from '../sound/uiSound';
-import type { DiagramCommand } from '../contracts';
+import { edgeBasisOf, type DiagramCommand } from '../contracts';
 import { session } from '../document/instance';
 import { newNodeIds, type SessionState } from '../document/session';
 import type { Position } from '../contracts';
@@ -57,7 +57,9 @@ export interface DiagramView extends Ephemeral {
   connect(source: string, target: string, label?: string, bidirectional?: boolean): Promise<void>;
   disconnectEdge(edgeId: string): Promise<void>;
   /** Write text on a connection (null or empty removes it) and/or make it point both ways. */
-  updateEdge(edgeId: string, change: { relationship?: string | null; bidirectional?: boolean }): Promise<void>;
+  updateEdge(edgeId: string, change: { relationship?: string | null; bidirectional?: boolean; basis?: 'USER' | 'CODE' | 'GUESS' }): Promise<void>;
+  /** Confirm connections that were only guessed (suggested by rules or the AI): they become the person's own. */
+  confirmGuesses(edgeIds?: readonly string[]): Promise<void>;
   editNode(id: string, edit: NodeEdit): Promise<void>;
   insertBetween(source: string, target: string, spec: NewNodeSpec): Promise<string | null>;
   /** Put the selected components in a NEW group (inside the group they all share, if any). Returns the new group's path. */
@@ -143,7 +145,14 @@ export const useDiagramStore = create<DiagramView>((set, get) => {
 
     async updateEdge(edgeId, change) {
       const relationship = change.relationship === undefined ? undefined : (change.relationship?.trim() || null);
-      await run({ type: 'UPDATE_EDGE', edgeId, ...(relationship !== undefined ? { relationship } : {}), ...(change.bidirectional !== undefined ? { bidirectional: change.bidirectional } : {}) }, 'Updated connection');
+      await run({ type: 'UPDATE_EDGE', edgeId, ...(relationship !== undefined ? { relationship } : {}), ...(change.bidirectional !== undefined ? { bidirectional: change.bidirectional } : {}), ...(change.basis !== undefined ? { basis: change.basis } : {}) }, 'Updated connection');
+    },
+
+    async confirmGuesses(edgeIds) {
+      const wanted = edgeIds ? new Set(edgeIds) : null;
+      const guessed = get().doc.graph.edges.filter((e) => edgeBasisOf(e.metadata) === 'GUESS' && (!wanted || wanted.has(e.id)));
+      for (const e of guessed) void run({ type: 'UPDATE_EDGE', edgeId: e.id, basis: 'USER' }, 'Confirmed connection'); // queued in order, saved together
+      await settle(session.flush(), undefined);
     },
 
     async disconnectEdge(edgeId) {

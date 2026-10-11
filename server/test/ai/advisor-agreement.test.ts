@@ -95,6 +95,6 @@ describe('a worker drawn with the queue shape', () => {
     const orphan = f.find((x) => x.rule === 'queue-without-producer')!;
     const fix = parseCommand(d, orphan.prompt!);
     expect(fix.kind).toBe('propose');
-    expect(fix.kind === 'propose' && fix.steps).toEqual([{ type: 'CONNECT', source: 'n3', target: 'n1', relationship: 'publishes events' }]);
+    expect(fix.kind === 'propose' && fix.steps).toEqual([{ type: 'CONNECT', source: 'n3', target: 'n1', relationship: 'publishes events', basis: 'GUESS' }]);
   });
 });

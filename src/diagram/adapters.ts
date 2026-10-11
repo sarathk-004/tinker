@@ -5,6 +5,8 @@
 import { MarkerType, Position as HandlePosition } from '@xyflow/react';
 import {
   NODE_KIND_FROM_LEGACY,
+  edgeBasisOf,
+  edgeEvidenceOf,
   type DiagramCommand,
   type Graph,
   type GraphEdge,
@@ -80,15 +82,17 @@ export function toViewEdges(graph: Graph, highlightedIds: readonly string[]): Di
     const index = pairSeen.get(key) ?? 0;
     pairSeen.set(key, index + 1);
     const color = lit ? '#f54e00' : dim ? '#9a988f' : INK;
+    const basis = edgeBasisOf(edge.metadata);
     return {
       id: edge.id,
       source: edge.sourceNodeId,
       target: edge.targetNodeId,
       ...(edge.relationship ? { label: edge.relationship } : {}),
       type: 'floating',
-      data: { index, count: pairCount.get(key) ?? 1, bidirectional },
+      data: { index, count: pairCount.get(key) ?? 1, bidirectional, basis, ...(edgeEvidenceOf(edge.metadata) ? { evidence: edgeEvidenceOf(edge.metadata) } : {}) },
       animated: lit,
-      style: { stroke: color, strokeWidth: lit ? 2.25 : 1.5, opacity: dim ? 0.3 : 1 },
+      // A guess is drawn dashed: it must never look like something read from the real system.
+      style: { stroke: color, strokeWidth: lit ? 2.25 : 1.5, opacity: dim ? 0.3 : 1, ...(basis === 'GUESS' ? { strokeDasharray: '6 5' } : {}) },
       labelStyle: { fontFamily: '"JetBrains Mono", ui-monospace, monospace', fontSize: 10.5, fill: lit ? 'rgb(var(--primary-hover))' : 'rgb(var(--body))', letterSpacing: '0.02em' },
       labelBgStyle: { fill: 'rgb(var(--canvas))', fillOpacity: 1 },
       labelBgPadding: [6, 3] as [number, number],

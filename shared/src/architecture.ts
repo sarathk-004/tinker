@@ -102,11 +102,16 @@ const T = {
 export function archTypeOf(n: ArchNode): ArchType {
   const text = `${n.name} ${n.technology ?? ''} ${n.icon ?? ''}`;
   const has = (r: RegExp) => r.test(text);
-  // A component drawn as a service and named like one ("Notification Service", "Search Service") is a service: the words in its name
-  // do not make it a topic or a search index. Only its technology or icon can say it is a data store or a queue.
-  const serviceByName = (n.kind === 'SERVICE' || n.kind === 'GENERIC') && /\b(?:service|api|server|app|application|backend|handler|manager|controller|microservice)\b/i.test(n.name);
-  const hasData = (r: RegExp) => r.test(serviceByName ? `${n.technology ?? ''} ${n.icon ?? ''}` : text);
+  // Words in a name are weak evidence. For a component drawn as a service (or with no kind), only its technology, its icon and the LAST word of
+  // its name (the noun it is: "Redis Cache", "Email Worker") say what it is. "Notification Service", "Search Service", "Cache Warmer",
+  // "Job Board Service" and "Email Topic Sync" are services: the other words only describe what they work on.
+  const loose = n.kind === 'SERVICE' || n.kind === 'GENERIC';
+  const words = n.name.replace(/\([^)]*\)/g, ' ').split(/[^A-Za-z0-9]+/).filter((w) => w && !/^\d+$/.test(w));
+  const head = words[words.length - 1] ?? '';
+  const hasData = (r: RegExp) => r.test(loose ? `${n.technology ?? ''} ${n.icon ?? ''} ${head}` : text);
   if (n.kind === 'CLIENT') return 'client';
+  // A build or release pipeline is tooling, not a part of the running system.
+  if (/\b(?:ci|cd|ci\/cd|build|release|deploy(?:ment)?)\b.*\bpipelines?\b/i.test(n.name)) return 'other';
   // Infrastructure that sits in front of services, most specific first.
   if (has(T.dns)) return 'dns';
   if (has(T.cdn)) return 'cdn';
@@ -137,7 +142,7 @@ export function archTypeOf(n: ArchNode): ArchType {
   if (hasData(T.nosql)) return 'nosql';
   if (hasData(T.sql)) return 'sql';
   if (hasData(T.search)) return 'search';
-  if (has(T.worker)) return 'worker';
+  if (hasData(T.worker)) return 'worker';
   if (has(T.fn)) return 'function';
   if (n.kind === 'GATEWAY') return 'apigateway';
   if (n.kind === 'SERVICE') return 'service';
@@ -210,6 +215,8 @@ function wrongBecause(from: ArchType, to: ArchType): Pick<ConnectionJudgement, '
 
 /** Is a connection from one type to another normal, unusual (discouraged) or wrong? */
 export function judgeConnection(from: ArchType, to: ArchType): ConnectionJudgement {
+  // A component the model cannot place is not judged: it is not evidence that the connection is wrong.
+  if (from === 'other' || to === 'other') return { level: 'ok' };
   const hit = RULES[from]?.[to];
   if (hit === 'ok') return { level: 'ok' };
   if (Array.isArray(hit)) return { level: hit[0], reason: `${TYPE_LABEL[from][0]!.toUpperCase()}${TYPE_LABEL[from].slice(1)} ${hit[1]}.` };

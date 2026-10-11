@@ -57,3 +57,11 @@ describe('never a dead end', () => {
     expect(r.kind).toBe('clarify');
   });
 });
+
+describe('a plan is applied whole or not at all', () => {
+  it('a plan that removes a connection and also makes a wrong one is asked about, never half done', () => {
+    // remove API Gateway -> Payment Service and connect Web Client -> PostgreSQL (wrong): dropping only the second would leave the first removed alone
+    const r = guardModelResult(doc(), { kind: 'plan', source: 'AI', steps: [{ type: 'DISCONNECT', source: 'n2', target: 'n3' }, { type: 'CONNECT', source: 'n1', target: 'n4' }] }, []);
+    expect(r.kind).toBe('clarify');
+  });
+});

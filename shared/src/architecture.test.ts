@@ -87,3 +87,25 @@ describe('connections that are wrong', () => {
     expect(judge(CLIENT, PAYMENTS).level).toBe('discouraged');
   });
 });
+
+describe('what a component is is decided by its technology and the noun it ends with, not by every word in its name', () => {
+  const t = (name: string, kind = 'SERVICE', technology: string | null = null) => archTypeOf({ name, kind, technology, icon: null });
+  it('services named after what they work on are services', () => {
+    for (const name of ['Job Board Service', 'Cache Warmer', 'Email Topic Sync', 'Search Service', 'Notification Service', 'Streaming Service', 'Batch Importer']) expect(t(name), name).toBe('service');
+  });
+  it('the last noun still counts', () => {
+    expect(t('Redis Cache')).toBe('cache');
+    expect(t('Payment Queue')).toBe('queue');
+    expect(t('Email Worker')).toBe('worker');
+    expect(t('Kafka Consumer')).toBe('worker');
+    expect(t('Redis')).toBe('cache');
+  });
+  it('a build pipeline is tooling, not a part of the running system', () => {
+    expect(t('CI Pipeline')).toBe('other');
+    expect(t('Data Pipeline')).toBe('worker');
+  });
+  it('a component of an unknown type is never called a wrong connection', () => {
+    expect(judgeConnection('other', 'service').level).toBe('ok');
+    expect(judgeConnection('service', 'other').level).toBe('ok');
+  });
+});

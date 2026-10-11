@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NODE_KINDS, diagramCommandSchema, nodeKindSchema, type DiagramCommand, type NodeKind } from '@tinker/shared';
+import { NODE_KINDS, diagramCommandSchema, nodeKindSchema, provenanceMetadata, type DiagramCommand, type NodeKind } from '@tinker/shared';
 import { applyCommand, type DiagramDoc, type DomainError } from '../../diagrams/domain/index.ts';
 import { settleNewNodes } from '../../diagrams/domain/layout.ts';
 
@@ -12,7 +12,7 @@ export const MAX_PLAN_STEPS = 8;
 /** A whole system the model designs and proposes for confirmation (PROPOSE only) may be longer. */
 export const MAX_MODEL_PROPOSAL_STEPS = 30;
 /** A plan the PROGRAM made (not a model) may be longer, for example adding five components and connecting each. */
-export const MAX_PROPOSED_STEPS = 40;
+export const MAX_PROPOSED_STEPS = 120;
 export const STEP_TYPES = ['ADD_NODE', 'REMOVE_NODE', 'RENAME_NODE', 'UPDATE_NODE', 'CONNECT', 'DISCONNECT', 'INSERT_BETWEEN'] as const;
 
 const alias = z.string().trim().min(1).max(40);
@@ -30,6 +30,10 @@ export const planStepSchema = z.strictObject({
   target: alias.optional(),
   edge: alias.optional(),
   relationship: text(120).optional(),
+  /** Only for CONNECT steps a program makes: where the connection comes from (never from a person, who is USER). */
+  basis: z.enum(['CODE', 'GUESS']).optional(),
+  /** What a CODE connection was read from, or what a component was found in. */
+  evidence: text(200).optional(),
 });
 export type PlanStep = z.infer<typeof planStepSchema>;
 
@@ -75,6 +79,13 @@ export function inferNodeKind(name: string): { kind: NodeKind; technology?: stri
   if (has('client', 'browser', 'mobile', 'web app', 'frontend', 'front-end') || /\buser\b/.test(n)) return { kind: 'CLIENT' };
   return { kind: 'SERVICE' };
 }
+
+/**
+ * Connections a program or the model chose from what the components ARE (not from how the system is wired, and not because a person named
+ * them) are marked as guesses: they are drawn dashed until someone confirms them. Anything the step already says about its basis is kept
+ * only for programs that read real evidence.
+ */
+export const markGuess = (steps: readonly PlanStep[]): PlanStep[] => steps.map((s) => (s.type === 'CONNECT' && !s.basis ? { ...s, basis: 'GUESS' as const } : s));
 
 export interface CommandSummary {
   type: string;
@@ -124,7 +135,7 @@ export function executePlan(start: DiagramDoc, steps: readonly PlanStep[], alias
         if (!name) return clarify('What should the new component be called?');
         const inferred = inferNodeKind(name);
         const technology = step.technology === null ? undefined : (step.technology ?? inferred.technology);
-        command = { type: 'ADD_NODE', node: { name, kind: step.kind ?? inferred.kind, ...(technology ? { technology } : {}), metadata: {} } };
+        command = { type: 'ADD_NODE', node: { name, kind: step.kind ?? inferred.kind, ...(technology ? { technology } : {}), metadata: step.evidence ? { description: step.evidence } : {} } };
         producesNode = true;
         describe = () => `Added ${name}`;
         break;
@@ -164,7 +175,7 @@ export function executePlan(start: DiagramDoc, steps: readonly PlanStep[], alias
         const t = node(step.target, 'target');
         if (isOutcome(t)) return t;
         const [from, to] = [nameOf(doc, s.id), nameOf(doc, t.id)];
-        command = { type: 'CONNECT', sourceNodeId: s.id, targetNodeId: t.id, ...(step.relationship ? { relationship: step.relationship } : {}) };
+        command = { type: 'CONNECT', sourceNodeId: s.id, targetNodeId: t.id, ...(step.relationship ? { relationship: step.relationship } : {}), ...(step.basis ? { metadata: provenanceMetadata(step.basis, step.evidence) } : {}) };
         describe = () => `Connected ${from} to ${to}`;
         break;
       }

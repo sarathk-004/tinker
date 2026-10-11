@@ -27,7 +27,7 @@ import { PALETTE } from '../shell/palette';
 import { NoteNode } from './NoteNode';
 import { GroupBox } from './GroupBox';
 import { computeGroupBoxes, groupNodeId, groupPathOfNodeId, isGroupNodeId, regroupAfterDrag, reparentAfterGroupDrag, type PlacedNode } from '../diagram/groups';
-import { isInGroup } from '../contracts';
+import { edgeBasisOf, isInGroup } from '../contracts';
 import { playSound } from '../sound/uiSound';
 import { NO_GUIDES, snapBox, type Guides } from '../diagram/snap';
 import { isNoteNodeId, noteActions, noteIdOf, noteNodeId } from '../diagram/notes';
@@ -72,6 +72,7 @@ export const DiagramCanvas: React.FC = () => {
   const storeNodes = useDiagramStore((state) => state.nodes);
   const storeEdges = useDiagramStore((state) => state.edges);
   const highlighted = useDiagramStore((state) => state.highlightedIds.length);
+  const guessed = useDiagramStore((state) => state.doc.graph.edges.filter((e) => edgeBasisOf(e.metadata) === 'GUESS').length);
   const diagramId = useDiagramStore((state) => state.doc.diagram?.id ?? null);
   const notes = useDiagramStore((state) => state.doc.presentation.notes);
   const { fitView, screenToFlowPosition } = useReactFlow();
@@ -290,6 +291,16 @@ export const DiagramCanvas: React.FC = () => {
           Highlighting {highlighted} component{highlighted === 1 ? '' : 's'}
           <span className="opacity-70">Clear (Esc)</span>
         </button>
+      )}
+
+      {guessed > 0 && (
+        <div className="absolute left-1/2 bottom-12 z-20 -translate-x-1/2 h-9 pl-3.5 pr-1.5 rounded-full bg-surface border border-line text-[12.5px] text-body flex items-center gap-2 shadow-lg">
+          <span className="font-mono text-[11px] text-muted">- - -</span>
+          {guessed} connection{guessed === 1 ? ' is' : 's are'} a guess, not read from the real system
+          <button onClick={() => void useDiagramStore.getState().confirmGuesses()} className="h-6 px-2.5 rounded-full bg-inverse text-on-inverse text-[12px] font-medium">
+            Confirm all
+          </button>
+        </div>
       )}
 
       <ReactFlow

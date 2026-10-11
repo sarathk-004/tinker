@@ -1,3 +1,4 @@
+import { COMPOSE_FILE, K8S_FILE, MANIFEST, serviceDirOf } from './repo-evidence.ts';
 /**
  * Reads the parts of a public GitHub repository that say how the system is built: its file list and a few small files (dependency lists,
  * Docker and Compose files, infrastructure files, the README). Nothing else is read and nothing is written to GitHub.
@@ -48,25 +49,39 @@ export function parseRepoRef(text: string): RepoRef | null {
   return OWNER.test(owner) && NAME.test(repo) ? { owner, repo } : null;
 }
 
-const WANTED = new Set([
-  'package.json', 'requirements.txt', 'pyproject.toml', 'pipfile', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'go.mod', 'gemfile', 'composer.json', 'cargo.toml',
-  'docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml', 'dockerfile', 'serverless.yml', 'serverless.yaml', 'template.yaml', 'template.yml', 'readme.md',
-]);
-const MAX_FILES = 18;
+const EXCLUDED = /(?:^|\/)(?:node_modules|vendor|dist|build|\.git|\.devcontainer|\.github|test|tests|spec|e2e|integration-tests|fixtures?|examples?|docs?)\//i;
+const ROOT_FILES = new Set(['dockerfile', 'serverless.yml', 'serverless.yaml', 'template.yaml', 'template.yml']);
+const MAX_FILES = 60;
 const MAX_FILE_BYTES = 120_000;
-const MAX_TF = 5;
+const MAX_K8S_BYTES = 60_000;
+const CAPS = { rootAndCompose: 16, serviceManifests: 24, kubernetes: 25, terraform: 5, otherManifests: 6 } as const;
 
-/** Which files to read: the closest to the root first, at most a handful, never large ones. */
+/**
+ * Which files to read: the ones that say how the system is wired. Compose files and the manifests nearest the root first, then each
+ * service's own manifest (what that service depends on), then Kubernetes manifests (who calls whom), then Terraform. Never large files.
+ */
 export function chooseFiles(entries: ReadonlyArray<{ path: string; size?: number }>): string[] {
   const depth = (p: string) => p.split('/').length;
-  const small = entries.filter((e) => (e.size ?? 0) <= MAX_FILE_BYTES);
   const base = (p: string) => p.split('/').pop()!.toLowerCase();
-  const named = small.filter((e) => WANTED.has(base(e.path)) && !/(?:^|\/)(?:node_modules|vendor|dist|build|\.git|\.devcontainer|\.github|test|tests|spec|e2e|integration-tests|fixtures?|examples?|docs?)\//i.test(e.path));
-  const tf = small.filter((e) => e.path.toLowerCase().endsWith('.tf') && !/(?:^|\/)(?:node_modules|\.terraform|examples?|test)\//i.test(e.path)).slice(0, MAX_TF);
-  return [...named, ...tf]
-    .sort((a, b) => depth(a.path) - depth(b.path) || a.path.localeCompare(b.path))
-    .slice(0, MAX_FILES)
-    .map((e) => e.path);
+  const order = (a: string, b: string) => depth(a) - depth(b) || a.localeCompare(b);
+  const usable = entries.filter((e) => !EXCLUDED.test(e.path));
+  const within = (limit: number) => usable.filter((e) => (e.size ?? 0) <= limit);
+
+  const compose = within(MAX_FILE_BYTES).filter((e) => COMPOSE_FILE.test(e.path) && depth(e.path) <= 4).map((e) => e.path);
+  const root = within(MAX_FILE_BYTES).filter((e) => depth(e.path) <= 2 && (MANIFEST.test(e.path) || ROOT_FILES.has(base(e.path)))).map((e) => e.path);
+  const perService = within(MAX_FILE_BYTES).filter((e) => MANIFEST.test(e.path) && serviceDirOf(e.path) !== null && depth(e.path) > 2).map((e) => e.path);
+  const k8s = within(MAX_K8S_BYTES).filter((e) => K8S_FILE.test(e.path) && !COMPOSE_FILE.test(e.path)).map((e) => e.path);
+  const tf = within(MAX_FILE_BYTES).filter((e) => e.path.toLowerCase().endsWith('.tf')).map((e) => e.path);
+  const other = within(MAX_FILE_BYTES).filter((e) => MANIFEST.test(e.path) && depth(e.path) > 2 && serviceDirOf(e.path) === null && depth(e.path) <= 3).map((e) => e.path);
+
+  const chosen = [
+    ...[...new Set([...root, ...compose])].sort(order).slice(0, CAPS.rootAndCompose),
+    ...perService.sort(order).slice(0, CAPS.serviceManifests),
+    ...k8s.sort(order).slice(0, CAPS.kubernetes),
+    ...tf.sort(order).slice(0, CAPS.terraform),
+    ...other.sort(order).slice(0, CAPS.otherManifests),
+  ];
+  return [...new Set(chosen)].slice(0, MAX_FILES);
 }
 
 export interface RepoReaderOptions {
@@ -109,12 +124,15 @@ export function createRepoReader(options: RepoReaderOptions = {}): RepoReader {
     const chosen = chooseFiles(blobs);
 
     const files: Record<string, string> = {};
-    await Promise.all(
-      chosen.map(async (path) => {
+    let next = 0;
+    const worker = async () => {
+      while (next < chosen.length) {
+        const path = chosen[next++]!;
         const res = await get(`https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(branch)}/${path.split('/').map(encodeURIComponent).join('/')}`, 'text/plain');
         if (res.ok) files[path] = (await res.text()).slice(0, MAX_FILE_BYTES);
-      }),
-    );
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
     return {
       owner,
       repo,

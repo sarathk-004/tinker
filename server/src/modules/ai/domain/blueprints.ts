@@ -1,6 +1,6 @@
 import { archTypeOf, judgeConnection, type ArchType, type NodeKind } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
-import { buildAliases, type PlanStep } from './plan.ts';
+import { buildAliases, markGuess, type PlanStep } from './plan.ts';
 import { typeOfNode } from './system-model.ts';
 
 /**
@@ -293,7 +293,7 @@ export function planBlueprint(doc: DiagramDoc, blueprint: Blueprint): BlueprintP
   const list = (xs: string[]) => (xs.length <= 3 ? xs.join(', ') : `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more`);
   const parts: string[] = [`I would build ${blueprint.title}: add ${added.length} component${added.length === 1 ? '' : 's'} (${list(added)}) and ${connections} connection${connections === 1 ? '' : 's'}.`];
   if (reused.length > 0) parts.push(`I would reuse what you already have: ${list(reused)}.`);
-  return { question: `${parts.join(' ')} Do that?`, steps, added, reused };
+  return { question: `${parts.join(' ')} Do that?`, steps: markGuess(steps), added, reused };
 }
 
 /** Used by the tests: every link of every blueprint is normal by the architecture table. */

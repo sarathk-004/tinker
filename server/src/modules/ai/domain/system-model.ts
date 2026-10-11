@@ -1,4 +1,4 @@
-import { TYPE_LABEL, archTypeOf, judgeConnection, type ArchType, type GraphNode } from '@tinker/shared';
+import { TYPE_LABEL, archTypeOf, edgeBasisOf, judgeConnection, type ArchType, type GraphNode } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
 import { suggestWiringFor } from './wiring.ts';
 
@@ -59,6 +59,8 @@ export function describeSystem(doc: DiagramDoc, aliasOf: (id: string) => string)
   const names = (list: GraphNode[] | undefined) => (list && list.length > 0 ? list.map((n) => aliasOf(n.id)).join(',') : 'none');
   const lines = doc.graph.nodes.map((n) => `${aliasOf(n.id)} is ${label(typeOfNode(n))}: receives from [${names(into.get(n.id))}], sends to [${names(out.get(n.id))}]`);
   for (const p of systemProblems(doc)) lines.push(`PROBLEM: ${p.text}`);
+  const guessed = doc.graph.edges.filter((e) => edgeBasisOf(e.metadata) === 'GUESS');
+  if (guessed.length > 0) lines.push(`UNVERIFIED connections (suggested by rules or AI from what the components are, not read from the real system; do not state them as facts about the system): ${guessed.map((e) => `${aliasOf(e.sourceNodeId)}->${aliasOf(e.targetNodeId)}`).join(', ')}`);
   return lines.join('\n');
 }
 

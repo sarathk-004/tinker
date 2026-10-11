@@ -1,6 +1,6 @@
 import type { NodeKind } from '@tinker/shared';
 import type { DiagramDoc } from '../../diagrams/domain/index.ts';
-import { buildAliases, type AliasMap, type PlanStep } from '../domain/plan.ts';
+import { buildAliases, markGuess, type AliasMap, type PlanStep } from '../domain/plan.ts';
 import type { Requirement } from '@tinker/shared';
 import { blueprintFor, planBlueprint } from '../domain/blueprints.ts';
 import { fixFinding } from '../domain/finding-fixers.ts';
@@ -469,7 +469,7 @@ function fixTheFlow(doc: DiagramDoc, aliases: AliasMap, requirements: readonly R
   else {
     const wiring = suggestWiring(doc);
     if (wiring.edges.length > 0) {
-      for (const e of wiring.edges) steps.push({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship });
+      for (const e of wiring.edges) steps.push({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship, basis: 'GUESS' });
       parts.push(`I would connect ${wiring.edges.length} loose connection${wiring.edges.length === 1 ? '' : 's'} the way a request really travels.`);
     }
   }
@@ -492,7 +492,7 @@ function wireEverything(doc: DiagramDoc, aliases: AliasMap): ParseResult {
     const unplaced = result.unplaced.length > 0 ? ` I could not tell where ${result.unplaced.slice(0, 4).join(', ')} belong${result.unplaced.length === 1 ? 's' : ''}: connect ${result.unplaced.length === 1 ? 'it' : 'them'} yourself, or tell me how.` : '';
     return { kind: 'clarify', question: `Everything I can place is already connected.${unplaced}`, options: [] };
   }
-  const steps: PlanStep[] = result.edges.map((e) => ({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship }));
+  const steps: PlanStep[] = markGuess(result.edges.map((e) => ({ type: 'CONNECT' as const, source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship })));
   const notes = [WIRING_EXPLANATION];
   if (result.guessed.length > 0) notes.push(`Where names did not say, I paired ${result.guessed.slice(0, 3).join('; ')}. Check those.`);
   if (result.unplaced.length > 0) notes.push(`Not connected: ${result.unplaced.slice(0, 4).join(', ')}.`);
@@ -516,7 +516,7 @@ function placeComponent(doc: DiagramDoc, aliases: AliasMap, alias: string, name:
       options: [],
     };
   }
-  const steps: PlanStep[] = result.edges.map((e) => ({ type: 'CONNECT', source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship }));
+  const steps: PlanStep[] = markGuess(result.edges.map((e) => ({ type: 'CONNECT' as const, source: aliases.nodeToAlias.get(e.source)!, target: aliases.nodeToAlias.get(e.target)!, relationship: e.relationship })));
   const notes = [...result.notes];
   if (result.guessed.length > 0) notes.push(`Where the names did not say, I paired ${result.guessed.slice(0, 2).join('; ')}. Check that.`);
   return { kind: 'steps', steps, ...(notes.length > 0 ? { note: notes.join(' ') } : {}) };

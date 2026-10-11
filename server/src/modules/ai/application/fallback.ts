@@ -45,6 +45,10 @@ export function guardModelResult(doc: DiagramDoc, result: Resolved, requirements
   const check = checkPlan(doc, result.steps, requirements);
   if (!check.runnable) return result; // the service reports exactly why it cannot be played
   const left = check.dropped.length === 0 ? '' : ` I left out ${check.dropped.length === 1 ? 'a connection that is' : `${check.dropped.length} connections that are`} not normal (${check.dropped[0]}).`;
+  // Taking a step out of a plan that also removes or rewires things can leave the diagram half-changed (a connection removed, its replacement dropped): ask instead.
+  if (check.dropped.length > 0 && result.kind === 'plan' && result.steps.some((x) => x.type === 'DISCONNECT' || x.type === 'REMOVE_NODE' || x.type === 'INSERT_BETWEEN')) {
+    return { kind: 'clarify', source: result.source, question: `Part of that plan connects things in a way that is not normal (${check.dropped[0]}), and the rest removes or rewires connections, so doing only part of it could leave the diagram half-changed. Tell me what you want to achieve and I will find a plan that works as a whole.`, options: [] };
+  }
   if (check.steps.length === 0) return { kind: 'clarify', source: result.source, question: `That would only make connections that are not normal.${left} Tell me what you want to achieve and I will find another way.`, options: [] };
   if (result.kind === 'propose') return { ...result, question: `${result.question}${left}`.trim(), steps: check.steps };
   if (check.introduced.length > 0) {
