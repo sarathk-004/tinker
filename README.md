@@ -13,7 +13,7 @@
 
 - **🗣️ Natural Voice Architecture Control**: Speak architecture changes naturally (e.g. *"Client talks to load balancer"*, *"Add Redis between them"*, *"Remove it"*).
 - **🤖 Typed commands**: plain commands are understood instantly by a built-in parser; free-form requests use Gemini on the server (validated, atomic, with clarifying questions). Voice returns later.
-- **💾 Saved diagrams**: sign in, edit, refresh, and your diagram is still there; edits retry safely and stale tabs cannot overwrite each other.
+- **💾 Saved diagrams**: edit, refresh, and your diagram is still there; edits retry safely and stale tabs cannot overwrite each other.
 - **🔄 Auto-healing Connections**: Intelligently reconnects predecessor and successor nodes when intermediary nodes (like caches or proxies) are removed.
 - **⚡ Parallel & Bidirectional Edges**: Full multigraph Dagre layout support for bidirectional services and multi-channel connections.
 - **🎨 Interactive Canvas**: Powered by `@xyflow/react` with custom styled nodes, auto-layout (LR & TB), highlighting, and status feedback.
@@ -22,43 +22,30 @@
 
 ## 🚀 Quick Start
 
-### 1. Clone & Install Dependencies
+This is the local edition: it runs on your computer, with no account, no sign-in and no hosting. Node 24 or newer.
 
 ```bash
-git clone https://github.com/<your-username>/tinker.git
+git clone -b local-edition https://github.com/sarathk-004/tinker.git
+```
+
+```bash
 cd tinker
+```
+
+```bash
 npm install
 ```
 
-### 2. Configure the environment
-
-Browser settings (root `.env`; everything here is public and ships in the bundle, so **never put a secret in a `VITE_*` variable**):
-
-```env
-VITE_SUPABASE_URL=https://<project-ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxxxxxxx   # public by design; never the secret/service_role key
-```
-
-Server settings live in the SAME root `.env` (see `.env.example` and `server/README.md`): database, Supabase, the Gemini key.
-The Gemini key is server-side only (`GEMINI_API_KEY` in `.env`); the app never calls Gemini from the browser. Typed commands work now (plain ones without any key); voice returns in a later update.
-
-### 3. Start the app
-
 ```bash
-npm run dev:db  -w @tinker/server     # local Postgres (first time: npm run db:migrate -w @tinker/server)
-npm run dev:api                       # API on :8787  (or: npm run dev:api:supabase for your Supabase project)
-npm run dev                           # frontend on :5173
+npm start
 ```
 
-Sign in with Supabase (or, in local development only, "Developer login" when the API runs with `AUTH_MODE=dev`).
+Then open http://localhost:5173. The first start creates a local database in `server/.data`.
 
-### 4. Build for Production
+AI features are optional: copy `.env.example` to `.env` and set `GEMINI_API_KEY`. Without a key, editing, the advisor, requirements and the
+GitHub import all work.
 
-```bash
-npm run build
-```
-
----
+The API has no sign-in, so it listens on this computer only. Do not put it behind a public address.
 
 ## 💡 Example Voice / Text Commands
 

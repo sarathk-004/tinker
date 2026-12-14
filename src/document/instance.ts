@@ -1,5 +1,5 @@
 import { createApiClient } from '../api/client';
-import { authSource } from '../auth/auth';
+import { authSource } from '../api/localSession';
 import { config } from '../config';
 import { createDocumentSession, type SessionStorage } from './session';
 

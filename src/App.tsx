@@ -1,8 +1,6 @@
 import React, { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AppShell } from './shell/AppShell';
-import { LoginScreen } from './components/LoginScreen';
-import { initAuth, signOut, useAuthStore } from './auth/auth';
 import { session } from './document/instance';
 import { useWorkspaceStore } from './workspace/workspaceStore';
 import { historyKeyHandler, watchHistory } from './history/history';
@@ -15,20 +13,13 @@ const Splash: React.FC<{ text: string }> = ({ text }) => (
 );
 
 export const App: React.FC = () => {
-  const status = useAuthStore((s) => s.status);
-  const recovery = useAuthStore((s) => s.recovery);
   const { phase, error } = useWorkspaceStore();
 
+  // Load the workspace when the app opens, and again after "Try again".
   useEffect(() => {
-    void initAuth();
-  }, []);
-
-  // Sign-in / sign-out drives loading and discarding the workspace.
-  useEffect(() => {
-    const { bootstrap, reset } = useWorkspaceStore.getState();
-    if (status === 'signedIn' && phase === 'idle') void bootstrap();
-    if (status === 'signedOut' && phase !== 'idle') reset();
-  }, [status, phase]);
+    const workspace = useWorkspaceStore.getState();
+    if (workspace.phase === 'idle') void workspace.bootstrap(); // read fresh: React may run this twice on first mount
+  }, [phase]);
 
   useEffect(() => {
     // Pick up edits made in another tab or device when we return to this one (only if we have nothing unsaved).
@@ -63,8 +54,6 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  if (status === 'loading') return <Splash text="Starting…" />;
-  if (status === 'signedOut' || recovery) return <LoginScreen />;
   if (phase === 'idle' || phase === 'loading') return <Splash text="Loading your diagrams…" />;
   if (phase === 'error') {
     return (
@@ -75,9 +64,6 @@ export const App: React.FC = () => {
           <div className="flex gap-2">
             <button onClick={() => useWorkspaceStore.setState({ phase: 'idle', error: null })} className="px-3 py-1.5 rounded-md bg-primary text-white text-xs font-medium">
               Try again
-            </button>
-            <button onClick={() => void signOut()} className="px-3 py-1.5 rounded-md border border-line text-xs">
-              Sign out
             </button>
           </div>
         </div>

@@ -14,6 +14,8 @@ export interface VoiceRouteDeps {
   pool: Pool | undefined;
   /** Without a verifier/pool sessions are refused with UNAVAILABLE. */
   authenticate: TokenAuthenticator | undefined;
+  /** Override how a token's expiry is read (the local edition has no real tokens). */
+  tokenExpiry?: (token: string) => number | null;
   ai: AiRuntime;
   /** Resolves the realtime speech gateway for one person (their own key, or the server's). */
   liveFor: (userId: string) => Promise<LiveGateway>;
@@ -78,7 +80,7 @@ export async function registerVoiceRoutes(root: FastifyInstance, deps: VoiceRout
               metric: (message, data) => request.log.info(data, message),
             },
             authenticate: deps.authenticate,
-            tokenExpiry,
+            tokenExpiry: deps.tokenExpiry ?? tokenExpiry,
             liveFor: deps.liveFor,
             registry,
             limits,

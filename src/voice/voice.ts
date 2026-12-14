@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { VoiceResult } from '../contracts';
 import { describeAiError, showOnDiagram, syncConversation } from '../ai/aiCommands';
 import { useConversationStore } from '../ai/conversationStore';
-import { authSource } from '../auth/auth';
+import { authSource } from '../api/localSession';
 import { config } from '../config';
 import { api, session } from '../document/instance';
 import { startMicrophone } from './capture';

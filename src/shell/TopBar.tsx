@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { HelpCircle, KeyRound, LogOut, Menu, MessageSquare, Search, Settings } from 'lucide-react';
-import { avatarCache, avatarListeners, loadAvatar } from '../auth/account';
-import { signOut, useAuthStore } from '../auth/auth';
+import { HelpCircle, KeyRound, Menu, MessageSquare, Search, Settings } from 'lucide-react';
+import { avatarCache, avatarListeners, loadAvatar } from '../profile/avatar';
 import { useAiKeyStore } from '../ai/aiKey';
 import { useWorkspaceStore } from '../workspace/workspaceStore';
 import { TinkerLogo } from '../components/TinkerLogo';
@@ -20,7 +19,6 @@ export const initialsOf = (email: string | null | undefined, name?: string | nul
 };
 
 export const Avatar: React.FC<{ size?: number; className?: string }> = ({ size = 32, className = '' }) => {
-  const email = useAuthStore((s) => s.email);
   const name = useWorkspaceStore((s) => s.user?.displayName);
   const stamp = useWorkspaceStore((s) => s.user?.avatarUpdatedAt ?? null);
   const [, bump] = useState(0);
@@ -42,7 +40,7 @@ export const Avatar: React.FC<{ size?: number; className?: string }> = ({ size =
   if (url) return <img src={url} alt="" aria-hidden style={style} className={`rounded-full object-cover flex-shrink-0 ${className}`} />;
   return (
     <span aria-hidden style={style} className={`inline-flex items-center justify-center rounded-full bg-inverse text-on-inverse font-semibold tracking-normal flex-shrink-0 ${className}`}>
-      {initialsOf(email, name)}
+      {initialsOf(null, name)}
     </span>
   );
 };
@@ -58,7 +56,6 @@ const SHORTCUTS: Array<[string, string]> = [
 ];
 
 export const TopBar: React.FC = () => {
-  const email = useAuthStore((s) => s.email);
   const keyMode = useWorkspaceStore((s) => s.features.aiKey.mode);
   const keySource = useWorkspaceStore((s) => s.features.aiKey.source);
   const [menu, setMenu] = useState(false);
@@ -127,15 +124,11 @@ export const TopBar: React.FC = () => {
       </button>
 
       <div ref={menuRef} className="relative">
-        <button onClick={() => setMenu((o) => !o)} aria-label="Account" aria-haspopup="menu" aria-expanded={menu} title={email ?? 'Account'} className="rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+        <button onClick={() => setMenu((o) => !o)} aria-label="Settings menu" aria-haspopup="menu" aria-expanded={menu} title="Settings" className="rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
           <Avatar />
         </button>
         {menu && (
           <div role="menu" className={`${MENU_PANEL} right-0 top-full mt-2 w-64`}>
-            <div className="px-2.5 py-2">
-              <div className="text-[13px] font-medium text-ink truncate">{email}</div>
-              <div className="text-[12px] text-muted">Signed in</div>
-            </div>
             <button
               onClick={() => {
                 setMenu(false);
@@ -156,15 +149,6 @@ export const TopBar: React.FC = () => {
                 <KeyRound className="w-4 h-4 text-body" /> {keySource === 'NONE' ? 'Add AI key' : 'AI key'}
               </button>
             )}
-            <button
-              onClick={() => {
-                setMenu(false);
-                void signOut();
-              }}
-              className={MENU_ITEM}
-            >
-              <LogOut className="w-4 h-4 text-body" /> Sign out
-            </button>
           </div>
         )}
       </div>

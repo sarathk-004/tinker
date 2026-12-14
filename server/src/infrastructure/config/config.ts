@@ -27,17 +27,11 @@ const envSchema = z
     DATABASE_URL: z.url().optional(),
     /**
      * TLS to Postgres. `off` (local), `verify` (check the server certificate; give the CA via DATABASE_SSL_CA_FILE when it is not
-     * publicly trusted, as with Supabase) or `no-verify` (encrypted but unauthenticated: development only).
+     * publicly trusted) or `no-verify` (encrypted but unauthenticated: development only).
      */
     DATABASE_SSL: z.enum(['off', 'verify', 'no-verify']).default('off'),
     DATABASE_SSL_CA_FILE: z.string().min(1).optional(),
-    /** Supabase project URL; JWTs are verified against its JWKS (issuer = <url>/auth/v1). */
-    SUPABASE_URL: z.url().optional(),
     JWT_AUDIENCE: z.string().min(1).default('authenticated'),
-    /** `dev` signs and verifies tokens with a throwaway local key through /dev/auth/login. Development only. */
-    AUTH_MODE: z.enum(['supabase', 'dev']).optional(),
-    /** Refuse tokens whose email address was never confirmed (defence in depth on top of Supabase's "Confirm email"). */
-    REQUIRE_VERIFIED_EMAIL: z.enum(['true', 'false']).default('true'),
     RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100000).default(120),
     /** Server-side only. Without it AI commands answer 503 AI_UNAVAILABLE and manual editing is unaffected. */
     GEMINI_API_KEY: z.string().min(8).optional(),
@@ -87,7 +81,6 @@ const envSchema = z
     if (env.NODE_ENV === 'production') {
       if (!env.CORS_ORIGINS?.trim()) need('CORS_ORIGINS');
       if (!env.DATABASE_URL) need('DATABASE_URL');
-      if (!env.SUPABASE_URL) need('SUPABASE_URL');
       if (env.DATABASE_SSL === 'no-verify') {
         need('DATABASE_SSL', 'no-verify is not allowed in production (use verify with DATABASE_SSL_CA_FILE)');
       }
@@ -100,10 +93,6 @@ const envSchema = z
     for (const previous of (env.KEY_ENCRYPTION_SECRET_PREVIOUS ?? '').split(',').map((v) => v.trim()).filter(Boolean)) {
       if (!/^[A-Za-z0-9+/]{43}=$/.test(previous)) need('KEY_ENCRYPTION_SECRET_PREVIOUS', 'every entry must be 32 random bytes encoded as base64 (44 characters)');
     }
-    if (env.AUTH_MODE === 'dev' && env.NODE_ENV !== 'development') {
-      need('AUTH_MODE', 'dev auth is allowed only when NODE_ENV=development');
-    }
-    if (env.AUTH_MODE === 'supabase' && !env.SUPABASE_URL) need('SUPABASE_URL', 'is required when AUTH_MODE=supabase');
   });
 
 export interface Config {
@@ -115,10 +104,7 @@ export interface Config {
   databaseUrl: string | undefined;
   databaseSsl: 'off' | 'verify' | 'no-verify';
   databaseSslCaFile: string | undefined;
-  authMode: 'supabase' | 'dev';
-  supabaseUrl: string | undefined;
   jwtAudience: string;
-  requireVerifiedEmail: boolean;
   rateLimitPerMinute: number;
   ai: {
     /** Secret. Never log or return it. */
@@ -153,9 +139,7 @@ const DEV_DEFAULT_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
 
 /** Validates the environment. Error messages name variables but never echo values (they may be secrets). */
 export function loadConfig(input: Record<string, string | undefined> = process.env): Config {
-  // One .env file serves both halves: the API accepts the browser's public project address when SUPABASE_URL is not set separately.
-  const env = { ...input, ...(input['SUPABASE_URL'] || !input['VITE_SUPABASE_URL'] ? {} : { SUPABASE_URL: input['VITE_SUPABASE_URL'] }) };
-  const parsed = envSchema.safeParse(env);
+  const parsed = envSchema.safeParse(input);
   if (!parsed.success) {
     throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join('.') || 'env'}: ${i.message}`));
   }
@@ -180,11 +164,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
     databaseUrl: e.DATABASE_URL,
     databaseSsl: e.DATABASE_SSL,
     databaseSslCaFile: e.DATABASE_SSL_CA_FILE,
-    // Dev auth (unauthenticated local login) is NEVER a default: NODE_ENV itself defaults to development.
-    authMode: e.AUTH_MODE ?? 'supabase',
-    supabaseUrl: e.SUPABASE_URL,
     jwtAudience: e.JWT_AUDIENCE,
-    requireVerifiedEmail: e.REQUIRE_VERIFIED_EMAIL === 'true',
     rateLimitPerMinute: e.RATE_LIMIT_PER_MINUTE,
     ai: {
       apiKey: e.GEMINI_API_KEY,

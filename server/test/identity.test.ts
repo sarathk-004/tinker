@@ -5,7 +5,7 @@ import { createLocalSigner, createTokenVerifier } from '../src/infrastructure/au
 import { ensureUser } from '../src/modules/identity/users.ts';
 import { call, startHarness, type Harness } from './support/harness.ts';
 
-describe('token verification (same code path Supabase tokens use)', () => {
+describe('token verification (the seam tests use to act as several people)', () => {
   it('accepts a valid token and extracts only trusted claims', async () => {
     const signer = await createLocalSigner();
     const token = await signer.sign({ subject: 'abc', email: 'a@example.test', displayName: 'Ada' });

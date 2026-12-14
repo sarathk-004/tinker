@@ -8,20 +8,18 @@
     "server"
   ],
   "scripts": {
+    "start": "node scripts/start-local.mjs",
     "dev": "vite",
     "dev:api": "npm run dev -w @tinker/server",
-    "check:supabase": "npm run check:supabase -w @tinker/server",
-    "build": "tsc -b && vite build && node scripts/write-headers.mjs",
+    "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "preview:headers": "node scripts/preview-with-headers.mjs",
     "typecheck": "tsc -b && npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && vitest run",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:artifacts": "node scripts/check-artifacts.mjs",
     "check": "npm run typecheck && npm run test && npm run check:boundaries",
     "test:web": "vitest run",
-    "check:gemini": "npm run check:gemini -w @tinker/server",
-    "dev:api:local": "npm run dev:api:local -w @tinker/server"
+    "check:gemini": "npm run check:gemini -w @tinker/server"
   },
   "dependencies": {
     "@dagrejs/dagre": "^1.1.4",
@@ -29,7 +27,6 @@
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@iconify/react": "^6.0.2",
     "@phosphor-icons/react": "^2.1.10",
-    "@supabase/supabase-js": "^2.117.2",
     "@tinker/shared": "*",
     "@xyflow/react": "^12.3.6",
     "clsx": "^2.1.1",

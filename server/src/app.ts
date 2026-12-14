@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { LIMITS, type HealthResponse } from '@tinker/shared';
 import type { Config } from './infrastructure/config/config.ts';
 import { createJwtAuthenticator, createTokenAuthenticator, rejectAllAuthenticator, type Authenticator } from './infrastructure/auth/authenticator.ts';
-import type { LocalSigner, TokenVerifier } from './infrastructure/auth/verifier.ts';
+import type { TokenVerifier } from './infrastructure/auth/verifier.ts';
 import type { Pool } from './infrastructure/database/pool.ts';
 import { createConcurrencyLimiter } from './infrastructure/http/concurrency-limiter.ts';
 import { createRateLimiter, type RateLimiter } from './infrastructure/http/rate-limiter.ts';
@@ -14,7 +14,6 @@ import { createRoutedProvider } from './modules/ai/providers/router.ts';
 import { disabledProvider } from './modules/ai/providers/fake.ts';
 import type { InterpretationProvider } from './modules/ai/providers/types.ts';
 import type { TestHooks } from './infrastructure/idempotency/mutation-requests.ts';
-import { registerDevAuthRoutes } from './modules/identity/dev-auth-routes.ts';
 import { AppError, toErrorResponse } from './infrastructure/http/errors.ts';
 import { registerDevEngineRoutes } from './modules/diagrams/http/dev-routes.ts';
 import { registerApiRoutes } from './modules/diagrams/http/routes.ts';
@@ -24,6 +23,7 @@ import { createGeminiLiveGateway } from './modules/voice/gemini-live.ts';
 import { createGeminiSpeech, disabledSpeech, type SpeechProvider } from './modules/voice/speech-provider.ts';
 import { disabledLiveGateway, type LiveGateway } from './modules/voice/live-gateway.ts';
 import { registerVoiceRoutes } from './modules/voice/routes.ts';
+import { createLocalAuthenticator, createLocalTokenAuthenticator } from './infrastructure/auth/local-user.ts';
 import type { VoiceSessionLimits } from './modules/voice/voice-session.ts';
 import { createDailyUsage, type DailyUsage } from './modules/usage/daily-usage.ts';
 
@@ -31,12 +31,12 @@ export interface BuildAppOptions {
   config: Config;
   /** Database pool. Without it protected routes answer 503 after authentication. */
   pool?: Pool;
-  /** Verifies bearer tokens (Supabase JWKS or the local dev signer). Without one every protected route answers 401. */
+  /** The local edition: one person, no sign-in. Turns on the checks that make that safe (local host names and known web pages only). */
+  localUser?: boolean;
+  /** Tests: verify bearer tokens with a throwaway key, so they can act as several people. Without this or `localUser`, routes answer 401. */
   verifier?: TokenVerifier;
   /** Override authentication entirely (tests). */
   authenticate?: Authenticator;
-  /** Present only in AUTH_MODE=dev: enables POST /dev/auth/login. */
-  devSigner?: LocalSigner;
   rateLimiter?: RateLimiter;
   /** Override the AI provider (tests inject a deterministic fake). Defaults to Gemini when GEMINI_API_KEY is set, else disabled. */
   aiProvider?: InterpretationProvider;
@@ -167,15 +167,25 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return { status: 'ok' as const };
   });
 
-  // Unauthenticated, stateless engine preview and dev login: development only, never in test or production.
-  if (config.nodeEnv === 'development') {
-    await registerDevEngineRoutes(app);
-    if (options.devSigner && config.authMode === 'dev') await registerDevAuthRoutes(app, options.devSigner);
+  // Unauthenticated, stateless engine preview: development only, never in test or production.
+  if (config.nodeEnv === 'development') await registerDevEngineRoutes(app);
+
+  const local = options.localUser && options.pool ? options.pool : undefined;
+  if (options.localUser) {
+    // With no sign-in, these two checks keep other web pages out: a page on another site sends its own Origin, and a name that was
+    // re-pointed at this machine sends its own Host.
+    app.addHook('onRequest', async (request) => {
+      const host = request.headers.host ?? '';
+      const origin = request.headers.origin;
+      if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) || (origin !== undefined && !config.corsOrigins.includes(origin))) {
+        throw new AppError('FORBIDDEN', 'This app answers only on this computer.');
+      }
+    });
   }
 
   const authenticate =
     options.authenticate ??
-    (options.pool && options.verifier ? createJwtAuthenticator(options.pool, options.verifier) : rejectAllAuthenticator);
+    (local ? createLocalAuthenticator(local) : options.pool && options.verifier ? createJwtAuthenticator(options.pool, options.verifier) : rejectAllAuthenticator);
   // The operator's own providers (used in `server` and `user_or_server` modes) ...
   const smallModel = config.ai.apiKey ? createGeminiProvider({ apiKey: config.ai.apiKey, model: config.ai.model, thinkingLevel: config.ai.thinkingLevel }) : disabledProvider;
   const serverProvider =
@@ -223,7 +233,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   await registerVoiceRoutes(app, {
     pool: options.pool,
-    authenticate: options.pool && options.verifier ? createTokenAuthenticator(options.pool, options.verifier) : undefined,
+    authenticate: local ? createLocalTokenAuthenticator(local) : options.pool && options.verifier ? createTokenAuthenticator(options.pool, options.verifier) : undefined,
+    // There is no token to read an expiry from in the local edition: a voice session is bounded by its own maximum length.
+    ...(local ? { tokenExpiry: () => Math.floor(Date.now() / 1000) + 86_400 } : {}),
     ai,
     liveFor: async (userId) => (await access.providersFor(userId)).live,
     rateLimiter,

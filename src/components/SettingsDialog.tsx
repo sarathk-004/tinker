@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Monitor, Moon, Palette, Shield, SlidersHorizontal, Sun, User, X } from 'lucide-react';
-import { changeEmail, changePassword, hasPasswordLogin, removeAvatar, signOutOtherSessions, updateDisplayName, uploadAvatar, MAX_NAME_LENGTH } from '../auth/account';
-import { useAuthStore } from '../auth/auth';
-import { passwordRules } from '../auth/passwordPolicy';
+import { Monitor, Moon, Palette, SlidersHorizontal, Sun, User, X } from 'lucide-react';
+import { removeAvatar, uploadAvatar } from '../profile/avatar';
 import { useTheme, type ThemeChoice } from '../theme/theme';
 import { useSpeechSettings, type ReplyVoice } from '../voice/speech';
 import { useSound } from '../sound/uiSound';
@@ -10,16 +8,13 @@ import { useWorkspaceStore } from '../workspace/workspaceStore';
 import { Avatar } from '../shell/TopBar';
 import { useUi } from '../shell/uiStore';
 
-type Section = 'profile' | 'security' | 'appearance' | 'preferences';
+type Section = 'profile' | 'appearance' | 'preferences';
 const SECTIONS: Array<{ id: Section; label: string; icon: React.ReactNode }> = [
   { id: 'profile', label: 'Profile', icon: <User className="w-4 h-4" /> },
-  { id: 'security', label: 'Security', icon: <Shield className="w-4 h-4" /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette className="w-4 h-4" /> },
   { id: 'preferences', label: 'Preferences', icon: <SlidersHorizontal className="w-4 h-4" /> },
 ];
 
-const FIELD = 'w-full h-9 px-3 rounded-lg border border-line bg-canvas text-[13.5px] text-ink placeholder:text-muted focus:outline-none focus:border-primary';
-const BUTTON = 'h-9 px-3.5 rounded-lg text-[13px] font-medium bg-inverse text-on-inverse hover:opacity-90 disabled:opacity-40';
 const GHOST = 'h-9 px-3.5 rounded-lg text-[13px] font-medium border border-line text-ink hover:bg-canvas disabled:opacity-40';
 
 type Result = { ok: boolean; text: string } | null;
@@ -30,7 +25,7 @@ const Note: React.FC<{ result: Result }> = ({ result }) =>
     </p>
   ) : null;
 
-/** Run an account change, showing its outcome in plain words. */
+/** Run a change, showing its outcome in plain words. */
 function useAction() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>(null);
@@ -56,150 +51,40 @@ const Row: React.FC<{ title: string; hint?: string; children: React.ReactNode }>
   </section>
 );
 
-const Profile: React.FC<{ readOnly: boolean }> = ({ readOnly }) => {
+const Profile: React.FC = () => {
   const user = useWorkspaceStore((s) => s.user);
-  const email = useAuthStore((s) => s.email);
-  const [name, setName] = useState(user?.displayName ?? '');
-  const nameAction = useAction();
   const picture = useAction();
   const file = useRef<HTMLInputElement>(null);
   return (
-    <>
-      <Row title="Profile picture" hint="A PNG, JPEG or WebP picture. It is cropped to a square and shrunk before it is saved.">
-        <div className="flex items-center gap-4">
-          <Avatar size={64} />
-          <div className="flex gap-2">
-            <input
-              ref={file}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="hidden"
-              onChange={(e) => {
-                const chosen = e.target.files?.[0];
-                e.target.value = '';
-                if (chosen) void picture.run(async () => (await uploadAvatar(chosen), 'Picture saved.'));
-              }}
-            />
-            <button className={GHOST} disabled={readOnly || picture.busy} onClick={() => file.current?.click()}>
-              Upload
-            </button>
-            {user?.avatarUpdatedAt && (
-              <button className={GHOST} disabled={readOnly || picture.busy} onClick={() => void picture.run(async () => (await removeAvatar(), 'Picture removed.'))}>
-                Remove
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="mt-2">
-          <Note result={picture.result} />
-        </div>
-      </Row>
-      <Row title="Name" hint="Shown to you in the app and, later, to people you share with.">
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void nameAction.run(async () => (await updateDisplayName(name), 'Name saved.'));
-          }}
-        >
-          <input className={FIELD} value={name} maxLength={MAX_NAME_LENGTH} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Name" disabled={readOnly} />
-          <button className={BUTTON} disabled={readOnly || nameAction.busy || !name.trim() || name.trim() === (user?.displayName ?? '')}>
-            Save
+    <Row title="Profile picture" hint="A PNG, JPEG or WebP picture. It is cropped to a square and shrunk before it is saved.">
+      <div className="flex items-center gap-4">
+        <Avatar size={64} />
+        <div className="flex gap-2">
+          <input
+            ref={file}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const chosen = e.target.files?.[0];
+              e.target.value = '';
+              if (chosen) void picture.run(async () => (await uploadAvatar(chosen), 'Picture saved.'));
+            }}
+          />
+          <button className={GHOST} disabled={picture.busy} onClick={() => file.current?.click()}>
+            Upload
           </button>
-        </form>
-        <div className="mt-2">
-          <Note result={nameAction.result} />
+          {user?.avatarUpdatedAt && (
+            <button className={GHOST} disabled={picture.busy} onClick={() => void picture.run(async () => (await removeAvatar(), 'Picture removed.'))}>
+              Remove
+            </button>
+          )}
         </div>
-      </Row>
-      <Row title="Email" hint="The address you sign in with.">
-        <div className="text-[13.5px] text-ink">{email ?? 'Not available'}</div>
-        {readOnly && <p className="text-[12.5px] text-muted mt-2">Profile changes are turned off in local development sign-in.</p>}
-      </Row>
-    </>
-  );
-};
-
-const Security: React.FC<{ readOnly: boolean }> = ({ readOnly }) => {
-  const [password, setPassword] = useState<boolean | null>(null);
-  useEffect(() => {
-    void hasPasswordLogin().then(setPassword, () => setPassword(false));
-  }, []);
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [emailPassword, setEmailPassword] = useState('');
-  const pw = useAction();
-  const em = useAction();
-  const others = useAction();
-  const rules = passwordRules(next);
-
-  if (readOnly) return <p className="py-4 text-[13px] text-muted">Security settings are turned off in local development sign-in.</p>;
-  return (
-    <>
-      {password === false && <p className="py-4 text-[13px] text-body border-b border-line">You sign in with Google, so there is no password or email to change here. Manage them in your Google account.</p>}
-      {password && (
-        <>
-          <Row title="Change password" hint="You will be asked for your current password first.">
-            <form
-              className="space-y-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void pw.run(async () => {
-                  await changePassword(current, next);
-                  setCurrent('');
-                  setNext('');
-                  return 'Password changed.';
-                });
-              }}
-            >
-              <input className={FIELD} type="password" autoComplete="current-password" placeholder="Current password" aria-label="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-              <input className={FIELD} type="password" autoComplete="new-password" placeholder="New password" aria-label="New password" value={next} onChange={(e) => setNext(e.target.value)} />
-              {next && (
-                <ul className="text-[12px] grid grid-cols-2 gap-x-3">
-                  {rules.map((r) => (
-                    <li key={r.id} className={r.ok ? 'text-body' : 'text-muted'}>
-                      {r.ok ? '✓' : '•'} {r.label}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <button className={BUTTON} disabled={pw.busy || !current || !next}>
-                Change password
-              </button>
-              <Note result={pw.result} />
-            </form>
-          </Row>
-          <Row title="Change email" hint="We send a confirmation link to the new address. Your email only changes after you follow it.">
-            <form
-              className="space-y-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void em.run(async () => {
-                  const to = await changeEmail(emailPassword, newEmail);
-                  setEmailPassword('');
-                  return `Check ${to} for a confirmation link.`;
-                });
-              }}
-            >
-              <input className={FIELD} type="email" autoComplete="email" placeholder="New email address" aria-label="New email address" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} />
-              <input className={FIELD} type="password" autoComplete="current-password" placeholder="Current password" aria-label="Password to confirm email change" value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)} />
-              <button className={BUTTON} disabled={em.busy || !newEmail || !emailPassword}>
-                Send confirmation
-              </button>
-              <Note result={em.result} />
-            </form>
-          </Row>
-        </>
-      )}
-      <Row title="Other devices" hint="Sign out everywhere except this device, for example if you used a shared computer.">
-        <button className={GHOST} disabled={others.busy} onClick={() => void others.run(async () => (await signOutOtherSessions(), 'Signed out of your other devices.'))}>
-          Sign out other devices
-        </button>
-        <div className="mt-2">
-          <Note result={others.result} />
-        </div>
-      </Row>
-    </>
+      </div>
+      <div className="mt-2">
+        <Note result={picture.result} />
+      </div>
+    </Row>
   );
 };
 
@@ -266,11 +151,10 @@ const Preferences: React.FC = () => {
   );
 };
 
-/** Settings: profile, security, appearance and preferences. */
+/** Settings: profile picture, appearance and preferences. */
 export const SettingsDialog: React.FC = () => {
   const open = useUi((s) => s.settingsOpen);
   const [section, setSection] = useState<Section>('profile');
-  const readOnly = useAuthStore((s) => s.mode) !== 'supabase';
   const close = () => useUi.getState().set({ settingsOpen: false });
 
   useEffect(() => {
@@ -304,8 +188,7 @@ export const SettingsDialog: React.FC = () => {
           <button onClick={close} aria-label="Close settings" className="absolute right-3 top-3 p-1 rounded text-muted hover:text-ink hover:bg-canvas">
             <X className="w-4 h-4" />
           </button>
-          {section === 'profile' && <Profile readOnly={readOnly} />}
-          {section === 'security' && <Security readOnly={readOnly} />}
+          {section === 'profile' && <Profile />}
           {section === 'appearance' && <Appearance />}
           {section === 'preferences' && <Preferences />}
         </div>

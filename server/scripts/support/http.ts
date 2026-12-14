@@ -25,8 +25,6 @@ export function client(base: string, token?: string) {
   };
 }
 
-export async function devLogin(base: string, email: string): Promise<string> {
-  const res = await client(base)('POST', '/dev/auth/login', { email });
-  if (res.status !== 200) throw new Error(`dev login failed (HTTP ${res.status}). Is the API running with AUTH_MODE=dev?`);
-  return res.json.token as string;
+export async function devLogin(_base: string, _email: string): Promise<string> {
+  return 'local-single-user-session'; // the local edition has no sign-in: the API treats every request as the one local person
 }

@@ -295,7 +295,7 @@ describe('key modes', () => {
 
   it('every environment defaults to server mode (the key stays on our side); user mode still demands the sealing secret', async () => {
     const { loadConfig, ConfigError } = await import('../../src/infrastructure/config/config.ts');
-    const prod = { NODE_ENV: 'production', CORS_ORIGINS: 'https://a.example.com', DATABASE_URL: 'postgres://u:p@h/db', SUPABASE_URL: 'https://x.supabase.co' };
+    const prod = { NODE_ENV: 'production', CORS_ORIGINS: 'https://a.example.com', DATABASE_URL: 'postgres://u:p@h/db' };
     expect(loadConfig(prod).aiKeys.mode).toBe('server');
     const userMode = { ...prod, AI_KEY_MODE: 'user' };
     expect(() => loadConfig(userMode)).toThrowError(ConfigError);
